@@ -76,7 +76,7 @@ Add `video-t2v` to any preset for text-to-video (+~32 GB disk), or `anime-extra`
 | `video-5b` | Wan 2.2 5B text/image-to-video (fp16) | same as above |
 
 Video packs also drop the matching official workflows into ComfyUI's workflow sidebar
-(`video_wan2_2_14B_i2v`, `video_wan2_2_14B_flf2v` = first+last frame, `video_wan2_2_14B_t2v`, `video_wan2_2_5B_ti2v`).
+(`video_wan2_2_14B_i2v`, `wan22_i2v_with_lora` = image-to-video with your own LoRA slots pre-wired, `video_wan2_2_14B_flf2v` = first+last frame, `video_wan2_2_14B_t2v`, `video_wan2_2_5B_ti2v`).
 
 ## Adding your own Civitai models and LoRAs
 
