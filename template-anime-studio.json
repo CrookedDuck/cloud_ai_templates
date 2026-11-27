@@ -1,0 +1,26 @@
+{
+  "name": "ComfyUI Anime Studio",
+  "image": "vastai/comfy",
+  "tag": "v0.46.0-cuda-12.9-py312",
+  "env": "-p 1111:1111 -p 8080:8080 -p 8188:8188 -p 8288:8288 -p 8384:8384 -e PROVISIONING_SCRIPT=https://raw.githubusercontent.com/CrookedDuck/cloud_ai_templates/main/comfyui-anime-video.sh -e MODEL_PACKS=anime,detailer,upscale,controlnet -e COMFYUI_ARGS=\"--disable-auto-launch --port 18188 --enable-cors-header\" -e PORTAL_CONFIG=\"localhost:1111:11111:/:Instance Portal|localhost:8188:18188:/:ComfyUI|localhost:8288:18288:/docs:API Wrapper|localhost:8080:18080:/:Jupyter|localhost:8080:8080:/terminals/1:Jupyter Terminal|localhost:8384:18384:/:Syncthing\" -e OPEN_BUTTON_PORT=1111 -e OPEN_BUTTON_TOKEN=1 -e JUPYTER_DIR=/ -e DATA_DIRECTORY=/workspace/",
+  "onstart": "entrypoint.sh",
+  "runtype": "jupyter",
+  "jup_direct": true,
+  "ssh_direct": true,
+  "use_ssh": true,
+  "use_jupyter_lab": false,
+  "private": true,
+  "recommended_disk_space": 80,
+  "extra_filters": {
+    "gpu_ram": {
+      "gte": 12000
+    },
+    "cuda_max_good": {
+      "gte": 12.9
+    },
+    "inet_down": {
+      "gte": 500
+    }
+  },
+  "desc": "ComfyUI + Pony/Illustrious curated setup. Packs: anime,detailer,upscale,controlnet"
+}
