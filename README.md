@@ -76,7 +76,7 @@ Add `video-t2v` to any preset for text-to-video (+~32 GB disk), or `anime-extra`
 | `video-5b` | Wan 2.2 5B text/image-to-video (fp16) | same as above |
 
 Video packs also drop the matching official workflows into ComfyUI's workflow sidebar
-(`video_wan2_2_14B_i2v`, `wan22_i2v_with_lora` = image-to-video with your own LoRA slots pre-wired, `video_wan2_2_14B_flf2v` = first+last frame, `video_wan2_2_14B_t2v`, `video_wan2_2_5B_ti2v`).
+(`video_wan2_2_14B_i2v`, `wan22_i2v_with_lora` = image-to-video with your own LoRA slots pre-wired, `wan22_i2v_long_chain` = 3 chained parts joined into one ~15 s video, `video_wan2_2_14B_flf2v` = first+last frame, `video_wan2_2_14B_t2v`, `video_wan2_2_5B_ti2v`).
 
 ## Adding your own Civitai models and LoRAs
 
@@ -105,6 +105,13 @@ You can also edit the arrays in the script itself to change the defaults.
 Tips for the image models: Illustrious and WAI like `masterpiece, best quality, amazing quality,` at the front;
 Pony models want `score_9, score_8_up, score_7_up,` at the front. Use ~1024×1024 / 832×1216, CFG 5–7, Euler a, 25–30 steps.
 NoobAI v-pred versions need the Euler sampler and a `ModelSamplingDiscrete (v_prediction)` node.
+
+## Longer videos
+
+Open `wan22_i2v_long_chain`. It makes 3 parts of 5 s each: every part starts from the last frame of the
+previous one, gets its own prompt, and all parts are joined into one ~15 s video (about 3× the time of one clip).
+Keep character and style words identical in all prompts and change only the action. The note in the workflow
+explains how to switch to 2 parts or add more.
 
 ## Photoreal tips
 
