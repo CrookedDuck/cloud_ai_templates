@@ -1,0 +1,1011 @@
+{
+ "id": "385729b4-4b3d-5b86-90a4-9252522a786d",
+ "revision": 0,
+ "last_node_id": 90,
+ "last_link_id": 26,
+ "nodes": [
+  {
+   "id": 1,
+   "type": "CheckpointLoaderSimple",
+   "pos": [
+    0,
+    0
+   ],
+   "size": [
+    380,
+    98
+   ],
+   "flags": {},
+   "order": 1,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      1
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "CLIP",
+     "type": "CLIP",
+     "links": [
+      2
+     ],
+     "slot_index": 1
+    },
+    {
+     "name": "VAE",
+     "type": "VAE",
+     "links": [
+      13,
+      19,
+      25
+     ],
+     "slot_index": 2
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CheckpointLoaderSimple"
+   },
+   "widgets_values": [
+    "PICK_ILLUSTRIOUS_CHECKPOINT.safetensors"
+   ],
+   "title": "① Checkpoint (WAI-illustrious / Illustrious XL / Pony ...)",
+   "color": "#223355",
+   "bgcolor": "#334466"
+  },
+  {
+   "id": 2,
+   "type": "LoraLoader",
+   "pos": [
+    420,
+    0
+   ],
+   "size": [
+    360,
+    126
+   ],
+   "flags": {},
+   "order": 2,
+   "mode": 4,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 1
+    },
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 2
+    }
+   ],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      3
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "CLIP",
+     "type": "CLIP",
+     "links": [
+      4
+     ],
+     "slot_index": 1
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoraLoader"
+   },
+   "widgets_values": [
+    "PICK_LORA_1.safetensors",
+    0.8,
+    0.8
+   ],
+   "title": "★ LoRA 1 (Ctrl+B to switch on/off)",
+   "color": "#553300",
+   "bgcolor": "#664400"
+  },
+  {
+   "id": 3,
+   "type": "LoraLoader",
+   "pos": [
+    820,
+    0
+   ],
+   "size": [
+    360,
+    126
+   ],
+   "flags": {},
+   "order": 3,
+   "mode": 4,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 3
+    },
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 4
+    }
+   ],
+   "outputs": [
+    {
+     "name": "MODEL",
+     "type": "MODEL",
+     "links": [
+      8,
+      20
+     ],
+     "slot_index": 0
+    },
+    {
+     "name": "CLIP",
+     "type": "CLIP",
+     "links": [
+      5
+     ],
+     "slot_index": 1
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "LoraLoader"
+   },
+   "widgets_values": [
+    "PICK_LORA_2.safetensors",
+    0.8,
+    0.8
+   ],
+   "title": "★ LoRA 2 (Ctrl+B to switch on/off)",
+   "color": "#553300",
+   "bgcolor": "#664400"
+  },
+  {
+   "id": 4,
+   "type": "CLIPSetLastLayer",
+   "pos": [
+    1220,
+    0
+   ],
+   "size": [
+    240,
+    58
+   ],
+   "flags": {},
+   "order": 4,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 5
+    }
+   ],
+   "outputs": [
+    {
+     "name": "CLIP",
+     "type": "CLIP",
+     "links": [
+      6,
+      7
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CLIPSetLastLayer"
+   },
+   "widgets_values": [
+    -2
+   ],
+   "title": "CLIP skip 2 (Illustrious/Pony standard)"
+  },
+  {
+   "id": 5,
+   "type": "CLIPTextEncode",
+   "pos": [
+    0,
+    180
+   ],
+   "size": [
+    560,
+    200
+   ],
+   "flags": {},
+   "order": 5,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 6
+    }
+   ],
+   "outputs": [
+    {
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "links": [
+      9,
+      21
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CLIPTextEncode"
+   },
+   "widgets_values": [
+    "masterpiece, best quality, amazing quality, very aesthetic, absurdres, 1girl, solo, silver hair, long hair, red eyes, school uniform, cherry blossoms, smile, looking at viewer, upper body"
+   ],
+   "title": "② Positive prompt (booru tags; LoRA trigger words here)",
+   "color": "#225522",
+   "bgcolor": "#335533"
+  },
+  {
+   "id": 6,
+   "type": "CLIPTextEncode",
+   "pos": [
+    0,
+    420
+   ],
+   "size": [
+    560,
+    140
+   ],
+   "flags": {},
+   "order": 6,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "clip",
+     "type": "CLIP",
+     "link": 7
+    }
+   ],
+   "outputs": [
+    {
+     "name": "CONDITIONING",
+     "type": "CONDITIONING",
+     "links": [
+      10,
+      22
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "CLIPTextEncode"
+   },
+   "widgets_values": [
+    "lowres, worst quality, low quality, bad anatomy, bad hands, extra fingers, missing fingers, jpeg artifacts, signature, watermark, username, blurry, censored"
+   ],
+   "title": "③ Negative prompt",
+   "color": "#552222",
+   "bgcolor": "#663333"
+  },
+  {
+   "id": 7,
+   "type": "EmptyLatentImage",
+   "pos": [
+    600,
+    180
+   ],
+   "size": [
+    320,
+    106
+   ],
+   "flags": {},
+   "order": 7,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      11
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "EmptyLatentImage"
+   },
+   "widgets_values": [
+    832,
+    1216,
+    1
+   ],
+   "title": "④ Size + batch (832×1216 portrait · 1216×832 landscape · 1024×1024 square)",
+   "color": "#223355",
+   "bgcolor": "#334466"
+  },
+  {
+   "id": 8,
+   "type": "KSampler",
+   "pos": [
+    960,
+    180
+   ],
+   "size": [
+    320,
+    262
+   ],
+   "flags": {},
+   "order": 8,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 8
+    },
+    {
+     "name": "positive",
+     "type": "CONDITIONING",
+     "link": 9
+    },
+    {
+     "name": "negative",
+     "type": "CONDITIONING",
+     "link": 10
+    },
+    {
+     "name": "latent_image",
+     "type": "LATENT",
+     "link": 11
+    }
+   ],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      12
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "KSampler"
+   },
+   "widgets_values": [
+    0,
+    "randomize",
+    28,
+    5.5,
+    "euler_ancestral",
+    "normal",
+    1.0
+   ],
+   "title": "Sampler (28 steps, CFG 5.5)"
+  },
+  {
+   "id": 9,
+   "type": "VAEDecode",
+   "pos": [
+    1320,
+    180
+   ],
+   "size": [
+    200,
+    46
+   ],
+   "flags": {},
+   "order": 9,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "samples",
+     "type": "LATENT",
+     "link": 12
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "link": 13
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      14,
+      16
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VAEDecode"
+   },
+   "widgets_values": []
+  },
+  {
+   "id": 10,
+   "type": "SaveImage",
+   "pos": [
+    1320,
+    280
+   ],
+   "size": [
+    420,
+    640
+   ],
+   "flags": {},
+   "order": 10,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 14
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "SaveImage"
+   },
+   "widgets_values": [
+    "illustrious/base"
+   ],
+   "title": "Result (base)"
+  },
+  {
+   "id": 11,
+   "type": "UpscaleModelLoader",
+   "pos": [
+    1780,
+    0
+   ],
+   "size": [
+    320,
+    58
+   ],
+   "flags": {},
+   "order": 11,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [
+    {
+     "name": "UPSCALE_MODEL",
+     "type": "UPSCALE_MODEL",
+     "links": [
+      15
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "UpscaleModelLoader"
+   },
+   "widgets_values": [
+    "4x-UltraSharp.safetensors"
+   ]
+  },
+  {
+   "id": 12,
+   "type": "ImageUpscaleWithModel",
+   "pos": [
+    1780,
+    100
+   ],
+   "size": [
+    260,
+    46
+   ],
+   "flags": {},
+   "order": 12,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "upscale_model",
+     "type": "UPSCALE_MODEL",
+     "link": 15
+    },
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "link": 16
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      17
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "ImageUpscaleWithModel"
+   },
+   "widgets_values": []
+  },
+  {
+   "id": 13,
+   "type": "ImageScaleBy",
+   "pos": [
+    1780,
+    190
+   ],
+   "size": [
+    260,
+    82
+   ],
+   "flags": {},
+   "order": 13,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "image",
+     "type": "IMAGE",
+     "link": 17
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      18
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "ImageScaleBy"
+   },
+   "widgets_values": [
+    "lanczos",
+    0.375
+   ],
+   "title": "⑤ Hires size (0.375 = 1.5× of base)"
+  },
+  {
+   "id": 14,
+   "type": "VAEEncode",
+   "pos": [
+    1780,
+    310
+   ],
+   "size": [
+    200,
+    46
+   ],
+   "flags": {},
+   "order": 14,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "pixels",
+     "type": "IMAGE",
+     "link": 18
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "link": 19
+    }
+   ],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      23
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VAEEncode"
+   },
+   "widgets_values": []
+  },
+  {
+   "id": 15,
+   "type": "KSampler",
+   "pos": [
+    2140,
+    0
+   ],
+   "size": [
+    320,
+    262
+   ],
+   "flags": {},
+   "order": 15,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "model",
+     "type": "MODEL",
+     "link": 20
+    },
+    {
+     "name": "positive",
+     "type": "CONDITIONING",
+     "link": 21
+    },
+    {
+     "name": "negative",
+     "type": "CONDITIONING",
+     "link": 22
+    },
+    {
+     "name": "latent_image",
+     "type": "LATENT",
+     "link": 23
+    }
+   ],
+   "outputs": [
+    {
+     "name": "LATENT",
+     "type": "LATENT",
+     "links": [
+      24
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "KSampler"
+   },
+   "widgets_values": [
+    0,
+    "randomize",
+    20,
+    5.5,
+    "euler_ancestral",
+    "normal",
+    0.35
+   ],
+   "title": "Hires sampler (denoise 0.35 = how much it may change)"
+  },
+  {
+   "id": 16,
+   "type": "VAEDecode",
+   "pos": [
+    2140,
+    300
+   ],
+   "size": [
+    200,
+    46
+   ],
+   "flags": {},
+   "order": 16,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "samples",
+     "type": "LATENT",
+     "link": 24
+    },
+    {
+     "name": "vae",
+     "type": "VAE",
+     "link": 25
+    }
+   ],
+   "outputs": [
+    {
+     "name": "IMAGE",
+     "type": "IMAGE",
+     "links": [
+      26
+     ],
+     "slot_index": 0
+    }
+   ],
+   "properties": {
+    "Node name for S&R": "VAEDecode"
+   },
+   "widgets_values": []
+  },
+  {
+   "id": 17,
+   "type": "SaveImage",
+   "pos": [
+    2500,
+    0
+   ],
+   "size": [
+    560,
+    860
+   ],
+   "flags": {},
+   "order": 17,
+   "mode": 0,
+   "inputs": [
+    {
+     "name": "images",
+     "type": "IMAGE",
+     "link": 26
+    }
+   ],
+   "outputs": [],
+   "properties": {
+    "Node name for S&R": "SaveImage"
+   },
+   "widgets_values": [
+    "illustrious/hires"
+   ],
+   "title": "Result (hires, ~1248×1824)"
+  },
+  {
+   "id": 90,
+   "type": "MarkdownNote",
+   "pos": [
+    0,
+    -420
+   ],
+   "size": [
+    1180,
+    360
+   ],
+   "flags": {},
+   "order": 90,
+   "mode": 0,
+   "inputs": [],
+   "outputs": [],
+   "properties": {},
+   "widgets_values": [
+    "## Illustrious / Pony image (text to image)\n1. **① Checkpoint**: pick WAI-illustrious, Illustrious XL, Pony, ... (missing? `civitai-dl 2883731` in the terminal, then R).\n2. **★ LoRA 1/2**: off by default. Select one, press **Ctrl+B** to switch it on, pick the file, strength 0.6-1.0.\n3. **② Positive prompt**: booru tags. Illustrious: start with `masterpiece, best quality, amazing quality`. Pony models: start with `score_9, score_8_up, score_7_up`.\n4. **③ Negative**, **④ Size** (batch = how many images per run).\n5. **Run.** You get the base image and an upscaled, sharper hires version (needs the `upscale` pack).\n\nGood images make great start frames for *wf1_image_to_video*."
+   ],
+   "color": "#432",
+   "bgcolor": "#653"
+  }
+ ],
+ "links": [
+  [
+   1,
+   1,
+   0,
+   2,
+   0,
+   "MODEL"
+  ],
+  [
+   2,
+   1,
+   1,
+   2,
+   1,
+   "CLIP"
+  ],
+  [
+   3,
+   2,
+   0,
+   3,
+   0,
+   "MODEL"
+  ],
+  [
+   4,
+   2,
+   1,
+   3,
+   1,
+   "CLIP"
+  ],
+  [
+   5,
+   3,
+   1,
+   4,
+   0,
+   "CLIP"
+  ],
+  [
+   6,
+   4,
+   0,
+   5,
+   0,
+   "CLIP"
+  ],
+  [
+   7,
+   4,
+   0,
+   6,
+   0,
+   "CLIP"
+  ],
+  [
+   8,
+   3,
+   0,
+   8,
+   0,
+   "MODEL"
+  ],
+  [
+   9,
+   5,
+   0,
+   8,
+   1,
+   "CONDITIONING"
+  ],
+  [
+   10,
+   6,
+   0,
+   8,
+   2,
+   "CONDITIONING"
+  ],
+  [
+   11,
+   7,
+   0,
+   8,
+   3,
+   "LATENT"
+  ],
+  [
+   12,
+   8,
+   0,
+   9,
+   0,
+   "LATENT"
+  ],
+  [
+   13,
+   1,
+   2,
+   9,
+   1,
+   "VAE"
+  ],
+  [
+   14,
+   9,
+   0,
+   10,
+   0,
+   "IMAGE"
+  ],
+  [
+   15,
+   11,
+   0,
+   12,
+   0,
+   "UPSCALE_MODEL"
+  ],
+  [
+   16,
+   9,
+   0,
+   12,
+   1,
+   "IMAGE"
+  ],
+  [
+   17,
+   12,
+   0,
+   13,
+   0,
+   "IMAGE"
+  ],
+  [
+   18,
+   13,
+   0,
+   14,
+   0,
+   "IMAGE"
+  ],
+  [
+   19,
+   1,
+   2,
+   14,
+   1,
+   "VAE"
+  ],
+  [
+   20,
+   3,
+   0,
+   15,
+   0,
+   "MODEL"
+  ],
+  [
+   21,
+   5,
+   0,
+   15,
+   1,
+   "CONDITIONING"
+  ],
+  [
+   22,
+   6,
+   0,
+   15,
+   2,
+   "CONDITIONING"
+  ],
+  [
+   23,
+   14,
+   0,
+   15,
+   3,
+   "LATENT"
+  ],
+  [
+   24,
+   15,
+   0,
+   16,
+   0,
+   "LATENT"
+  ],
+  [
+   25,
+   1,
+   2,
+   16,
+   1,
+   "VAE"
+  ],
+  [
+   26,
+   16,
+   0,
+   17,
+   0,
+   "IMAGE"
+  ]
+ ],
+ "groups": [
+  {
+   "id": 1,
+   "title": "Hires fix (select the nodes in this box + Ctrl+M to skip for speed)",
+   "bounding": [
+    1760,
+    -60,
+    1320,
+    960
+   ],
+   "color": "#3f3f3f",
+   "font_size": 20,
+   "flags": {}
+  }
+ ],
+ "config": {},
+ "extra": {
+  "ds": {
+   "scale": 0.55,
+   "offset": [
+    80,
+    460
+   ]
+  }
+ },
+ "version": 0.4
+}

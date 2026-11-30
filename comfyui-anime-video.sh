@@ -111,6 +111,10 @@ if has_pack anime; then
     )
 fi
 
+if has_pack anime || has_pack realistic; then
+    WORKFLOWS+=( "https://raw.githubusercontent.com/CrookedDuck/cloud_ai_templates/main/workflows/wf0_illustrious_image.json" )
+fi
+
 if has_pack anime-extra; then
     CIVITAI+=(
         "833294|${M}/checkpoints"           # NoobAI-XL (latest; v-pred versions need Euler + v-prediction)

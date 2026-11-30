@@ -122,6 +122,12 @@ Tips for the image models: Illustrious and WAI like `masterpiece, best quality, 
 Pony models want `score_9, score_8_up, score_7_up,` at the front. Use ~1024×1024 / 832×1216, CFG 5–7, Euler a, 25–30 steps.
 NoobAI v-pred versions need the Euler sampler and a `ModelSamplingDiscrete (v_prediction)` node.
 
+## Image workflow
+
+- **`wf0_illustrious_image`**: text to image for Illustrious / Pony / SDXL checkpoints. Two LoRA slots (off by
+  default, Ctrl+B to switch on), CLIP skip 2, positive + negative prompt, size presets, and a hires-fix pass with
+  4x-UltraSharp that saves an upscaled, sharper version next to the base image.
+
 ## Main video workflows (recommended)
 
 - **`wf1_image_to_video`**: upload an image; keep its aspect ratio or center-crop to a ratio you set (9:16, 16:9, 1:1 ...), and choose the size in megapixels
