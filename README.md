@@ -89,7 +89,7 @@ CIVITAI_CHECKPOINTS=443821
 CIVITAI_EMBEDDINGS=7808
 ```
 
-Wan video LoRAs from Civitai go in `CIVITAI_LORAS` too. Other URLs: `EXTRA_DOWNLOADS=https://...file.safetensors|loras`.
+Wan video LoRAs from Civitai go in `CIVITAI_LORAS` too. If a Civitai file is a `.zip` (common for Wan HIGH+LOW pairs), the script extracts the model files into the same folder and deletes the zip (`EXTRACT_ZIPS=false` turns this off). Other URLs: `EXTRA_DOWNLOADS=https://...file.safetensors|loras`.
 Extra nodes: `EXTRA_NODES=https://github.com/user/repo`. **Use commas, never semicolons** (vast drops values containing `;`).
 
 You can also edit the arrays in the script itself to change the defaults.

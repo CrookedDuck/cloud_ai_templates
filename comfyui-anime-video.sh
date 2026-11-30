@@ -39,6 +39,8 @@
 #                       "https://huggingface.co/x/y/resolve/main/z.safetensors|loras"
 #    EXTRA_NODES        Comma-separated git URLs of extra custom nodes
 #    MAX_PARALLEL       Parallel downloads (default 4)
+#    EXTRACT_ZIPS       "false" to keep downloaded .zip files instead of extracting
+#                       them (default: zips are extracted in place and deleted)
 #    AUTO_UPDATE        "false" to skip git pull of already-installed nodes
 #    DRY_RUN            "1" to print what would happen without doing it
 #
@@ -256,6 +258,7 @@ dl_url() {
     [[ -z $name ]] && name=$(basename "${url%%\?*}")
     local out="${dir}/${name}"
     if [[ -s $out ]]; then log "exists, skipping: ${name}"; return 0; fi
+    if [[ -e ${out}.extracted ]]; then log "already extracted, skipping: ${name}"; return 0; fi
     if [[ $DRY_RUN == 1 ]]; then log "would download ${url} -> ${out}"; return 0; fi
     mkdir -p "$dir"
     local auth=()
@@ -270,9 +273,56 @@ dl_url() {
             ${auth[@]+"${auth[@]}"} -o "${out}.part" "$url"; then
         mv "${out}.part" "$out"
         log "done: ${name} ($(du -h "$out" | cut -f1))"
+        maybe_extract "$out"
     else
         rm -f "${out}.part"
         fail "download ${url}"
+    fi
+}
+
+# If FILE is a zip archive (by content, not just name), extract the model files in it
+# next to it (flattened), then delete the zip and leave a FILE.extracted marker so
+# re-runs skip it. Set EXTRACT_ZIPS=false to keep zips as they are.
+maybe_extract() {
+    local f=$1
+    [[ ${EXTRACT_ZIPS:-true} == "false" ]] && return 0
+    [[ $(head -c 4 "$f" | od -An -tx1 | tr -d ' \n') == "504b0304" ]] || return 0
+    log "extracting zip: $(basename "$f")"
+    if python3 -I - "$f" <<'PY'
+import os, sys, zipfile
+zpath = sys.argv[1]
+dest = os.path.dirname(zpath)
+keep = (".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".gguf", ".json", ".txt", ".png", ".jpg", ".jpeg", ".webp")
+n = 0
+with zipfile.ZipFile(zpath) as z:
+    for info in z.infolist():
+        if info.is_dir():
+            continue
+        base = os.path.basename(info.filename)
+        if not base or base.startswith(".") or "__MACOSX" in info.filename:
+            continue
+        if not base.lower().endswith(keep):
+            continue
+        target = os.path.join(dest, base)
+        if os.path.exists(target):
+            print(f"  exists, not overwriting: {base}")
+            continue
+        with z.open(info) as src, open(target + ".part", "wb") as dst:
+            while True:
+                chunk = src.read(1 << 20)
+                if not chunk:
+                    break
+                dst.write(chunk)
+        os.replace(target + ".part", target)
+        print(f"  extracted: {base}")
+        n += 1
+print(f"  {n} file(s) extracted")
+PY
+    then
+        rm -f "$f"
+        : > "${f}.extracted"
+    else
+        fail "extract zip ${f}"
     fi
 }
 
