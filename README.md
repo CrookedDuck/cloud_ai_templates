@@ -108,7 +108,7 @@ NoobAI v-pred versions need the Euler sampler and a `ModelSamplingDiscrete (v_pr
 
 ## Main video workflows (recommended)
 
-- **`wf1_image_to_video`**: upload an image; aspect ratio is read from it, you choose the scale in megapixels
+- **`wf1_image_to_video`**: upload an image; keep its aspect ratio or center-crop to a ratio you set (9:16, 16:9, 1:1 ...), and choose the size in megapixels
   (0.38 ≈ 480p, 0.88 ≈ 720p). Positive + negative prompt (negative works at full speed via NAG), your LoRA slots.
   Saves the video and its last frame.
 - **`wf2_continue_from_video`**: upload a video from workflow 1; its last frame becomes the start image (aspect ratio
