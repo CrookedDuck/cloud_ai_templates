@@ -78,6 +78,22 @@ Add `video-t2v` to any preset for text-to-video (+~32 GB disk), or `anime-extra`
 Video packs also drop the matching official workflows into ComfyUI's workflow sidebar
 (`video_wan2_2_14B_i2v`, `wan22_i2v_with_lora` = image-to-video with your own LoRA slots pre-wired, `wan22_i2v_long_chain` = 3 chained parts joined into one ~15 s video, `video_wan2_2_14B_flf2v` = first+last frame, `video_wan2_2_14B_t2v`, `video_wan2_2_5B_ti2v`).
 
+## `civitai-dl`: download from Civitai on a running instance
+
+Every instance gets a `civitai-dl` command. In the Jupyter terminal:
+
+```
+civitai-dl 1234567                 # a version id (from ...?modelVersionId=1234567)
+civitai-dl 1234567 2345678         # several at once (e.g. Wan HIGH + LOW versions)
+civitai-dl "https://civitai.com/models/827184?modelVersionId=1234567"   # or paste the page link
+civitai-dl m827184                 # model id -> newest version
+civitai-dl 1234567 --to checkpoints   # force a folder
+```
+
+It picks the folder from the model type (LoRA → `loras`, Checkpoint → `checkpoints`, embeddings, VAE, upscalers,
+ControlNet), downloads all model files of that version (HIGH + LOW if both are in it), unzips zip archives,
+skips files you already have, and uses your `CIVITAI_TOKEN`. Press **R** in ComfyUI afterwards.
+
 ## Adding your own Civitai models and LoRAs
 
 Take the ids from the model page URL: `civitai.com/models/<MODEL>?modelVersionId=<VERSION>`.

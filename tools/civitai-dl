@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""civitai-dl: download Civitai models into the right ComfyUI folder.
+
+Usage:
+  civitai-dl <id> [<id> ...] [--to FOLDER] [--primary-only] [--keep-zip]
+
+  <id> can be:
+    1234567                     a model VERSION id (from ...?modelVersionId=1234567)
+    827184@1234567              model id @ version id
+    m827184                     a MODEL id -> newest version
+    https://civitai.com/models/827184?modelVersionId=1234567   (page link)
+    https://civitai.com/api/download/models/1234567            (download link)
+
+  The target folder is chosen from the model type (LoRA -> loras, Checkpoint ->
+  checkpoints, ...). Override with --to, e.g. --to loras or --to /some/path.
+
+  Needs CIVITAI_TOKEN in the environment (or pass --token KEY).
+"""
+import argparse, json, os, re, subprocess, sys, urllib.error, urllib.request, zipfile
+
+COMFY = os.environ.get("COMFYUI_DIR") or os.path.join(os.environ.get("WORKSPACE", "/workspace"), "ComfyUI")
+MODELS = os.path.join(COMFY, "models")
+TYPE_DIRS = {
+    "checkpoint": "checkpoints", "lora": "loras", "locon": "loras", "dora": "loras", "lycoris": "loras",
+    "textualinversion": "embeddings", "vae": "vae", "upscaler": "upscale_models",
+    "controlnet": "controlnet", "motionmodule": "animatediff_models", "hypernetwork": "hypernetworks",
+    "detection": "ultralytics/bbox", "poses": "poses", "workflows": "../user/default/workflows",
+}
+KEEP = (".safetensors", ".ckpt", ".pt", ".pth", ".bin", ".gguf", ".sft")
+
+
+def api(path, token):
+    req = urllib.request.Request("https://civitai.com/api/v1/" + path, headers={"User-Agent": "civitai-dl"})
+    if token:
+        req.add_header("Authorization", "Bearer " + token)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        sys.exit(f"Civitai API error {e.code} for {path} (wrong id? token missing?)")
+
+
+def resolve(arg, token):
+    """Return a model-version JSON for any supported id/link form."""
+    a = arg.strip()
+    m = re.search(r"modelVersionId=(\d+)", a) or re.search(r"/api/download/models/(\d+)", a)
+    if m:
+        return api(f"model-versions/{m.group(1)}", token)
+    m = re.search(r"civitai\.com/models/(\d+)", a)
+    if m:
+        a = "m" + m.group(1)
+    if a.startswith("m") and a[1:].isdigit():
+        model = api(f"models/{a[1:]}", token)
+        v = model["modelVersions"][0]
+        v.setdefault("model", {"type": model.get("type"), "name": model.get("name")})
+        return v
+    if "@" in a:
+        a = a.split("@", 1)[1]
+    if a.isdigit():
+        return api(f"model-versions/{a}", token)
+    sys.exit(f"Don't understand '{arg}'. Use a version id like 1234567.")
+
+
+def target_dir(version, to):
+    if to:
+        return to if os.path.isabs(to) else os.path.join(MODELS, to)
+    t = re.sub(r"[^a-z]", "", str((version.get("model") or {}).get("type", "")).lower())
+    return os.path.normpath(os.path.join(MODELS, TYPE_DIRS.get(t, "loras" if not t else t)))
+
+
+def extract(zpath, dest):
+    n = 0
+    with zipfile.ZipFile(zpath) as z:
+        for info in z.infolist():
+            base = os.path.basename(info.filename)
+            if info.is_dir() or not base or "__MACOSX" in info.filename or not base.lower().endswith(KEEP):
+                continue
+            out = os.path.join(dest, base)
+            if os.path.exists(out):
+                print(f"   exists, not overwriting: {base}")
+                continue
+            with z.open(info) as s, open(out + ".part", "wb") as d:
+                while chunk := s.read(1 << 20):
+                    d.write(chunk)
+            os.replace(out + ".part", out)
+            print(f"   extracted: {base}")
+            n += 1
+    return n
+
+
+def download(f, dest, token, keep_zip):
+    name = f["name"].replace("/", "_")
+    out = os.path.join(dest, name)
+    if os.path.exists(out) or os.path.exists(out + ".extracted"):
+        print(f" = already there: {name}")
+        return True
+    os.makedirs(dest, exist_ok=True)
+    size = f.get("sizeKB", 0) / 1024
+    print(f" ↓ {name} ({size:.0f} MB) -> {dest}")
+    cmd = ["curl", "-fL", "--retry", "5", "--retry-delay", "3", "--progress-bar", "-o", out + ".part"]
+    if token:
+        cmd += ["-H", "Authorization: Bearer " + token]  # curl drops it on the redirect to the CDN
+    if subprocess.call(cmd + [f["downloadUrl"]]) != 0:
+        if os.path.exists(out + ".part"):
+            os.remove(out + ".part")
+        print(f" ✗ download failed: {name}")
+        return False
+    os.replace(out + ".part", out)
+    with open(out, "rb") as fh:
+        is_zip = fh.read(4) == b"PK\x03\x04"
+    if is_zip and not keep_zip:
+        print(f" ⇲ unzipping {name}")
+        extract(out, dest)
+        os.remove(out)
+        open(out + ".extracted", "w").close()
+    return True
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("ids", nargs="+")
+    p.add_argument("--to", help="target folder under models/ (e.g. loras, checkpoints) or an absolute path")
+    p.add_argument("--primary-only", action="store_true", help="only the main file, not extra model files of the version")
+    p.add_argument("--keep-zip", action="store_true", help="don't extract .zip files")
+    p.add_argument("--token", default=os.environ.get("CIVITAI_TOKEN", ""))
+    a = p.parse_args()
+    if not a.token:
+        print("! CIVITAI_TOKEN is not set; most downloads need it (use --token KEY)")
+    ok = True
+    for arg in a.ids:
+        v = resolve(arg, a.token)
+        model = v.get("model") or {}
+        print(f"\n● {model.get('name', '?')} — {v.get('name', '?')}  [{model.get('type', '?')}, base: {v.get('baseModel', '?')}]")
+        files = v.get("files") or []
+        pick = [f for f in files if f.get("primary")] if a.primary_only else \
+               [f for f in files if f.get("type") in ("Model", "Archive")] or [f for f in files if f.get("primary")]
+        if not pick:
+            print(" ✗ no downloadable model file in this version"); ok = False; continue
+        dest = target_dir(v, a.to)
+        for f in pick:
+            ok &= download(f, dest, a.token, a.keep_zip)
+    print("\nDone. In ComfyUI press R to refresh the model lists." if ok else "\nFinished with errors (see above).")
+    sys.exit(0 if ok else 1)
+
+
+if __name__ == "__main__":
+    main()

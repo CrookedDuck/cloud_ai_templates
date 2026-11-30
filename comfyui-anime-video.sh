@@ -396,6 +396,20 @@ install_node() {
     fi
 }
 
+# Install the civitai-dl helper command (download any Civitai model by version id)
+install_tools() {
+    local url="${TOOLS_BASE:-https://raw.githubusercontent.com/CrookedDuck/cloud_ai_templates/main/tools}/civitai-dl"
+    if [[ $DRY_RUN == 1 ]]; then log "would install civitai-dl from ${url}"; return 0; fi
+    if curl -fsSL --retry 3 "$url" -o /tmp/civitai-dl; then
+        install -m 755 /tmp/civitai-dl /usr/local/bin/civitai-dl 2>/dev/null \
+            || sudo install -m 755 /tmp/civitai-dl /usr/local/bin/civitai-dl \
+            || fail "install civitai-dl"
+        log "installed: civitai-dl (run 'civitai-dl --help')"
+    else
+        fail "download civitai-dl from ${url}"
+    fi
+}
+
 # ----------------------------------------------------------------------------
 #  Main
 # ----------------------------------------------------------------------------
@@ -411,6 +425,8 @@ main() {
     # Avoid "dubious ownership" git errors (provisioning runs as root)
     export GIT_CONFIG_GLOBAL=/tmp/temporary-git-config
     git config --file "$GIT_CONFIG_GLOBAL" --add safe.directory '*'
+
+    install_tools
 
     # Downloads run in the background while nodes install
     run_downloads &
