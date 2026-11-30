@@ -106,6 +106,14 @@ Tips for the image models: Illustrious and WAI like `masterpiece, best quality, 
 Pony models want `score_9, score_8_up, score_7_up,` at the front. Use ~1024×1024 / 832×1216, CFG 5–7, Euler a, 25–30 steps.
 NoobAI v-pred versions need the Euler sampler and a `ModelSamplingDiscrete (v_prediction)` node.
 
+## Main video workflows (recommended)
+
+- **`wf1_image_to_video`**: upload an image; aspect ratio is read from it, you choose the scale in megapixels
+  (0.38 ≈ 480p, 0.88 ≈ 720p). Positive + negative prompt (negative works at full speed via NAG), your LoRA slots.
+  Saves the video and its last frame.
+- **`wf2_continue_from_video`**: upload a video from workflow 1; its last frame becomes the start image (aspect ratio
+  from the video). Outputs the new part alone and the input video + new part joined. Load the joined video again to keep extending.
+
 ## Longer videos
 
 Open `wan22_i2v_long_chain`. It makes 3 parts of 5 s each: every part starts from the last frame of the

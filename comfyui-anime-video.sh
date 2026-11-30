@@ -210,6 +210,8 @@ if has_pack video-i2v; then
         "${WF_BASE}/video_wan2_2_14B_flf2v.json"   # first + last frame -> video
         "https://raw.githubusercontent.com/CrookedDuck/cloud_ai_templates/main/workflows/wan22_i2v_with_lora.json"
         "https://raw.githubusercontent.com/CrookedDuck/cloud_ai_templates/main/workflows/wan22_i2v_long_chain.json"
+        "https://raw.githubusercontent.com/CrookedDuck/cloud_ai_templates/main/workflows/wf1_image_to_video.json"
+        "https://raw.githubusercontent.com/CrookedDuck/cloud_ai_templates/main/workflows/wf2_continue_from_video.json"
     )
 fi
 
