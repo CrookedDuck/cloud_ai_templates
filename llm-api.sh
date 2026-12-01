@@ -103,7 +103,11 @@ fi
 log "JSON schema test: ${test_result}"
 
 ip=${PUBLIC_IPADDR:-<instance IP>}
-port=${VAST_TCP_PORT_8000:-<external port for 8000>}
+port=${VAST_TCP_PORT_8000:-}
+if [[ -z $port ]]; then
+    log "Port 8000 is not exposed on this instance: add -p 8000:8000 to the template's Docker options and rent again"
+    port="<NOT EXPOSED: add -p 8000:8000 to the template's ports and rent a new instance>"
+fi
 umask 077
 cat > "$INFO" << INFO_EOF
 OpenAI-compatible API (llama-server)

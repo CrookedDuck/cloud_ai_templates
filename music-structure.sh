@@ -126,7 +126,11 @@ until [[ $status == ok ]]; do
 done
 device=$(curl -fs http://127.0.0.1:18010/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["device"])')
 ip=${PUBLIC_IPADDR:-<instance IP>}
-port=${VAST_TCP_PORT_8010:-<external port for 8010>}
+port=${VAST_TCP_PORT_8010:-}
+if [[ -z $port ]]; then
+    log "Port 8010 is not exposed on this instance: add -p 8010:8010 to the template's Docker options and rent again"
+    port="<NOT EXPOSED: add -p 8010:8010 to the template's ports and rent a new instance>"
+fi
 umask 077
 cat > "$INFO" << INFO_EOF
 Music structure API (All-In-One)
