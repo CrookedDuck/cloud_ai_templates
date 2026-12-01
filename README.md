@@ -5,6 +5,8 @@ The script runs on the first boot of a vast.ai instance on the official `vastai/
 It installs curated custom nodes and downloads models from Civitai and HuggingFace, then ComfyUI starts.
 On later boots of the same instance it is skipped, and files that already exist are never downloaded again.
 
+> Looking for a chatbot (LLM) setup instead? See [LLM-CHAT.md](LLM-CHAT.md).
+
 ## 1. Provisioning script URL
 
 The script is served straight from this repo (keep the repo **public**, vast.ai can't read private repos):
