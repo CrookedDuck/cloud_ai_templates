@@ -47,6 +47,29 @@ run mkdir -p "$APP_DIR" "${WORKSPACE}/hf-cache"
 # -----------------------------------------------------------------------------
 #  Python packages (torch comes with the image and is not replaced)
 # -----------------------------------------------------------------------------
+install_torchaudio_shim() {
+    local site
+    site=$($PY -c "import sysconfig; print(sysconfig.get_paths()['purelib'])") || return 1
+    mkdir -p "${site}/torchaudio" || return 1
+    cat > "${site}/torchaudio/__init__.py" << 'PYEOF'
+"""Minimal stand-in for torchaudio, written by music-structure.sh.
+
+No torchaudio build exists for this torch version. Only load() is provided,
+backed by soundfile (wav, flac, ogg and, with libsndfile >= 1.1, mp3).
+"""
+import soundfile as _sf
+import torch as _torch
+
+__version__ = "0.0.0+soundfile-shim"
+
+
+def load(path, *args, **kwargs):
+    data, sr = _sf.read(str(path), dtype="float32", always_2d=True)
+    return _torch.from_numpy(data.T).contiguous(), sr
+PYEOF
+    $PY -c "import torchaudio" || return 1
+}
+
 install_packages() {
     local pkg="all-in-one-infer"
     [[ -n $AIO_VERSION ]] && pkg="all-in-one-infer==${AIO_VERSION}"
@@ -74,8 +97,11 @@ install_packages() {
             log "torchaudio ${tv} not available from ${src:-PyPI}, trying the next source"
         done
         if [[ $ok != 1 ]]; then
-            log "No torchaudio build matches torch ${tv}. Details: ${WORKSPACE}/torchaudio-install.log"
-            return 1
+            # Newer torch releases have no torchaudio build. all-in-one-infer only
+            # uses torchaudio.load for compressed input; wav and flac are read with
+            # soundfile. A small soundfile-backed stand-in covers that call.
+            log "No torchaudio build matches torch ${tv}; installing a soundfile-based stand-in"
+            install_torchaudio_shim || return 1
         fi
     fi
 }
