@@ -6,6 +6,7 @@ It installs curated custom nodes and downloads models from Civitai and HuggingFa
 On later boots of the same instance it is skipped, and files that already exist are never downloaded again.
 
 > Looking for a chatbot (LLM) setup instead? See [LLM-CHAT.md](LLM-CHAT.md).
+> Need a private OpenAI-compatible API (with JSON-schema answers) for your own apps? See [LLM-API.md](LLM-API.md).
 
 ## 1. Provisioning script URL
 
