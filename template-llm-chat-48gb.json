@@ -1,0 +1,26 @@
+{
+  "name": "LLM Chat Mistral Small 24B Q8 (48 GB)",
+  "image": "vastai/llama-cpp",
+  "tag": "b12776-mix-ef2df21-cuda-12.9",
+  "env": "-p 1111:1111 -p 7500:7500 -p 8000:8000 -p 8080:8080 -e PROVISIONING_SCRIPT=https://raw.githubusercontent.com/CrookedDuck/cloud_ai_templates/main/llm-chat.sh -e LLAMA_MODEL=mradermacher/Huihui-Mistral-Small-3.2-24B-Instruct-2506-abliterated-llamacppfixed-GGUF:Q8_0 -e LLAMA_ARGS=\"-ngl 999 -c 65536 -np 1 -fa on --jinja --temp 0.15\" -e LLAMA_CACHE=/workspace/llama-cache -e CHAT_UI=openwebui -e PORTAL_CONFIG=\"localhost:1111:11111:/:Instance Portal|localhost:7500:17500:/:Open WebUI|localhost:8000:18000:/:Llama.cpp UI|localhost:8080:18080:/:Jupyter|localhost:8080:8080:/terminals/1:Jupyter Terminal\" -e OPEN_BUTTON_PORT=1111 -e OPEN_BUTTON_TOKEN=1 -e JUPYTER_DIR=/ -e DATA_DIRECTORY=/workspace/",
+  "onstart": "entrypoint.sh",
+  "runtype": "jupyter",
+  "jup_direct": true,
+  "ssh_direct": true,
+  "use_ssh": true,
+  "use_jupyter_lab": false,
+  "private": true,
+  "recommended_disk_space": 50,
+  "extra_filters": {
+    "gpu_ram": {
+      "gte": 44000
+    },
+    "cuda_max_good": {
+      "gte": 12.9
+    },
+    "inet_down": {
+      "gte": 500
+    }
+  },
+  "desc": "llama.cpp + Open WebUI, Huihui Mistral Small 3.2 24B abliterated Q8_0, 64k context, vision"
+}
