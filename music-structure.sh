@@ -62,7 +62,21 @@ install_packages() {
         tv=$($PY -c "import torch; print(torch.__version__.split('+')[0])")
         cu=$($PY -c "import torch; print('cu' + (torch.version.cuda or '').replace('.', '') if torch.version.cuda else 'cpu')")
         log "Installing torchaudio ${tv} (${cu})"
-        $PY -m pip install -q --no-cache-dir "torchaudio==${tv}" --index-url "https://download.pytorch.org/whl/${cu}" || return 1
+        # Try the matching CUDA build, then PyPI, then the CPU build (torchaudio
+        # needs no GPU code here). Never let pip replace the image's torch.
+        local ok=0 src
+        for src in "--index-url https://download.pytorch.org/whl/${cu}" "" "--index-url https://download.pytorch.org/whl/cpu"; do
+            # shellcheck disable=SC2086
+            if $PY -m pip install --no-cache-dir --no-deps "torchaudio==${tv}" $src >> "${WORKSPACE}/torchaudio-install.log" 2>&1 \
+                && $PY -c "import torchaudio" >> "${WORKSPACE}/torchaudio-install.log" 2>&1; then
+                ok=1; break
+            fi
+            log "torchaudio ${tv} not available from ${src:-PyPI}, trying the next source"
+        done
+        if [[ $ok != 1 ]]; then
+            log "No torchaudio build matches torch ${tv}. Details: ${WORKSPACE}/torchaudio-install.log"
+            return 1
+        fi
     fi
 }
 install_packages || fail "Python packages (all-in-one-infer / torchaudio)"
