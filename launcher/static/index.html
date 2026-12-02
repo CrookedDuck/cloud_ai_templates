@@ -180,7 +180,7 @@ async function loadAccount() {
   if (!status || !status.has_key) { $('account').innerHTML = '<span>Add your API key (vast.ai → Account → Keys).</span>'; return; }
   try {
     const a = await call('GET', 'account');
-    $('account').innerHTML = `<span>Balance <b>$${a.balance === null ? '?' : a.balance.toFixed(2)}</b></span>`;
+    $('account').innerHTML = `<span>Credit <b>$${a.balance === null ? '?' : a.balance.toFixed(2)}</b></span>`;
     $('untracked').innerHTML = a.untracked.length ? `<p class="muted">Instances on your account the launcher is not managing (they still bill):</p>
       <table><tr><th>ID</th><th>Label</th><th>Status</th><th>GPU</th><th>$/h</th><th></th></tr>${a.untracked.map(i =>
       `<tr><td>${esc(i.id)}</td><td>${esc(i.label)}</td><td>${esc(i.status)}</td><td>${esc(i.gpu)}</td><td>${esc(Number(i.price||0).toFixed(3))}</td>

@@ -88,7 +88,7 @@ A request to an endpoint that is not running starts it when **Auto start** is on
   browser endpoints: the idle stop itself). `idle-watchdog.sh`
   on the instance destroys it if the GPU and network stay quiet that long, so a server stops billing even
   if the launcher was killed or your computer went to sleep. It uses the instance's own `CONTAINER_API_KEY`.
-- **Account** lists your balance and any instance the launcher is not managing (rented by hand, or left over),
+- **Account** shows your vast.ai credit and any instance the launcher is not managing (rented by hand, or left over),
   with a Destroy button.
 
 The launcher **destroys** instances, it never only stops them: a stopped instance still pays for its disk and
