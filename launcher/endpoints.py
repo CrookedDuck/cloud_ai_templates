@@ -22,25 +22,56 @@ import vast
 REPO = Path(__file__).resolve().parent.parent
 LABEL_PREFIX = "vast-launcher:"
 
-DEFAULT_ENDPOINTS = [
-    {"name": "audio", "title": "Audio model (music structure)", "template": "template-music-structure.json",
-     "port": 8010, "health": "/health", "max_price": 0.35, "min_reliability": 0.97,
-     "idle_minutes": 15, "auto_start": True},
-    {"name": "llm", "title": "LLM API (Qwen3 30B, 24 GB)", "template": "template-llm-api-24gb.json",
-     "port": 8000, "health": "/health", "max_price": 0.50, "min_reliability": 0.97,
-     "idle_minutes": 15, "auto_start": True},
-]
+CONSOLE_URL = "https://cloud.vast.ai/instances/"
+PORTAL_PORT = 1111  # vast.ai's Instance Portal in every template here
 
 ENDPOINT_DEFAULTS = {
-    "title": "", "template": "", "port": 8000, "health": "/health", "max_price": 0.5,
+    "title": "", "template": "", "kind": "api", "port": 8000, "health": "/health", "max_price": 0.5,
     "min_reliability": 0.97, "gpu_ram_gb": 0, "disk_gb": 0, "idle_minutes": 15,
     "ready_timeout_minutes": 40, "max_hours": 6, "auto_start": True, "extra_env": {},
 }
 
+# Short names for the templates the apps already use; others get their file name.
+PRESET_NAMES = {"template-music-structure.json": "audio", "template-llm-api-24gb.json": "llm"}
+
+
+def preset_for(file: str, template: dict) -> dict:
+    """An endpoint for a repo template, guessed from its ports and GPU size.
+
+    API templates (music structure, LLM API) are used through the proxy.
+    UI templates (ComfyUI, LLM chat) are opened in the browser; the launcher
+    sees none of that traffic, so only the watchdog on the instance stops them.
+    """
+    ports = vast.exposed_ports(vast.parse_docker_options(template.get("env", "")))
+    gpu_gb = ((template.get("extra_filters") or {}).get("gpu_ram") or {}).get("gte", 0) / 1000
+    price = 0.35 if gpu_gb <= 12 else 0.5 if gpu_gb <= 16 else 0.6 if gpu_gb <= 24 else 0.9
+    preset = dict(ENDPOINT_DEFAULTS, template=file, title=template.get("name", file), max_price=price,
+                  name=PRESET_NAMES.get(file, file[len("template-"):-len(".json")]))
+    if 8188 in ports:  # ComfyUI: big model downloads on first start
+        preset.update(kind="ui", port=8188, health="/system_stats", idle_minutes=30,
+                      ready_timeout_minutes=90, auto_start=False)
+    elif 7500 in ports:  # Open WebUI chat
+        preset.update(kind="ui", port=7500, health="/health", idle_minutes=30, auto_start=False)
+    elif 8010 in ports:
+        preset.update(port=8010)
+    elif 8000 in ports:
+        preset.update(port=8000)
+    return preset
+
+
+def repo_presets() -> list[dict]:
+    presets = []
+    for path in sorted(REPO.glob("template-*.json")):
+        try:
+            presets.append(preset_for(path.name, json.loads(path.read_text())))
+        except (ValueError, OSError):
+            continue
+    # The two API endpoints first: those are what apps point at.
+    return sorted(presets, key=lambda e: (e["kind"] != "api", e["name"] not in ("audio", "llm"), e["name"]))
+
 
 def default_config() -> dict:
-    return {"api_key": "", "listen_port": 8800, "destroy_on_exit": True,
-            "endpoints": [dict(ENDPOINT_DEFAULTS, **e) for e in DEFAULT_ENDPOINTS]}
+    return {"api_key": "", "listen_port": 8800, "destroy_on_exit": True, "endpoints": repo_presets()}
 
 
 class Store:
@@ -130,7 +161,7 @@ def check_health(url: str, token: str, timeout: float = 8) -> str:
         status = json.loads(body).get("status", "ok")
     except (ValueError, AttributeError):
         status = "ok"
-    return "ready" if status == "ok" else "loading"
+    return "ready" if status in ("ok", True) else "loading"  # Open WebUI answers {"status": true}
 
 
 @dataclass
@@ -142,6 +173,7 @@ class Runtime:
     token: str = ""
     ip: str = ""
     public_port: int | None = None
+    ports: dict = field(default_factory=dict)  # container port -> public port
     price: float = 0.0
     started_at: float = 0.0
     rented_at: float = 0.0
@@ -151,9 +183,15 @@ class Runtime:
     gpu: str = ""
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
+    def link(self, port: int) -> str:
+        """Browser link to a port behind the instance's auth proxy (the token logs you in)."""
+        public = self.ports.get(port)
+        return f"http://{self.ip}:{public}/?token={self.token}" if self.ip and public and self.token else ""
+
     def public(self) -> dict:
         hours = (time.time() - self.rented_at) / 3600 if self.rented_at else 0
         return {"status": self.status, "message": self.message, "instance_id": self.instance_id,
+                "portal": self.link(PORTAL_PORT) if self.status in ("loading", "ready") else "",
                 "address": f"{self.ip}:{self.public_port}" if self.ip and self.public_port else "",
                 "price": round(self.price, 3), "gpu": self.gpu,
                 "running_minutes": round(hours * 60, 1), "cost": round(hours * self.price, 3),
@@ -210,11 +248,31 @@ class Manager:
 
     def status(self) -> dict:
         config = self.config()
-        return {"endpoints": [dict(e, runtime=self.runtime(e["name"]).public()) for e in config["endpoints"]],
+        def entry(e):
+            rt = self.runtime(e["name"])
+            info = rt.public()
+            info["open"] = rt.link(int(e["port"])) if e["kind"] == "ui" and rt.status == "ready" else ""
+            return dict(e, runtime=info)
+        return {"endpoints": [entry(e) for e in config["endpoints"]], "console": CONSOLE_URL,
                 "has_key": bool(config.get("api_key")), "listen_port": config.get("listen_port", 8800),
                 "destroy_on_exit": config.get("destroy_on_exit", True)}
 
     # -- start / stop ---------------------------------------------------------
+    def missing_presets(self) -> list[dict]:
+        """Repo templates no endpoint uses yet."""
+        config = self.config()
+        used = {e["template"] for e in config["endpoints"]}
+        names = {e["name"] for e in config["endpoints"]}
+        missing = []
+        for preset in repo_presets():
+            if preset["template"] in used:
+                continue
+            while preset["name"] in names:
+                preset["name"] += "-2"
+            names.add(preset["name"])
+            missing.append(preset)
+        return missing
+
     def offers(self, name: str, limit: int = 5) -> list[dict]:
         endpoint = self.endpoint(name)
         if not endpoint:
@@ -248,7 +306,10 @@ class Manager:
             env["OPEN_BUTTON_TOKEN"] = token
             # The instance destroys itself if nothing uses it for a while, even if
             # this launcher is closed or the computer sleeps (idle-watchdog.sh).
-            env["IDLE_STOP_MIN"] = str(int(endpoint["idle_minutes"]) + 15)
+            # UI endpoints are used in the browser, past the launcher: there the
+            # watchdog is the idle stop. For API endpoints it is the backup.
+            backup = 0 if endpoint.get("kind") == "ui" else 15
+            env["IDLE_STOP_MIN"] = str(int(endpoint["idle_minutes"]) + backup)
             env.update({k: str(v) for k, v in (endpoint.get("extra_env") or {}).items()})
             disk = endpoint.get("disk_gb") or template.get("recommended_disk_space") or 40
             last_error = None
@@ -313,7 +374,7 @@ class Manager:
         now = self.clock()
         if rt.rented_at and now - rt.rented_at > float(endpoint["max_hours"]) * 3600:
             return self.stop(name, f"Stopped after the {endpoint['max_hours']} h limit")
-        if rt.status == "ready":
+        if rt.status == "ready" and endpoint.get("kind") != "ui":
             idle = (now - rt.last_used) / 60
             if rt.active == 0 and idle >= float(endpoint["idle_minutes"]):
                 return self.stop(name, f"Stopped after {endpoint['idle_minutes']} min without requests")
@@ -333,6 +394,8 @@ class Manager:
             rt.message = instance.get("status_msg") or f"Instance {actual or 'loading'}"
             return self._check_timeout(name, endpoint, rt, now)
         rt.ip, rt.public_port = ip.strip(), port
+        rt.ports = {p: vast.mapped_port(instance, p) for p in (PORTAL_PORT, int(endpoint["port"]))
+                    if vast.mapped_port(instance, p)}
         url = f"http://{rt.ip}:{port}{endpoint['health']}"
         result = self.health(url, rt.token)
         if result == "unauthorized" and instance.get("jupyter_token") and instance["jupyter_token"] != rt.token:

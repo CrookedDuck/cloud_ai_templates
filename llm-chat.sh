@@ -22,6 +22,7 @@
 #    OPENWEBUI_DATA     where chats, users and settings live
 #                       (default: /workspace/open-webui)
 #    HF_TOKEN           optional, HuggingFace token (only for gated repos)
+#    IDLE_STOP_MIN      destroy the instance after this many idle minutes (idle-watchdog.sh)
 #    DRY_RUN            "1" to print what would happen without doing it
 #
 #  Use commas, never semicolons, in template env values.
@@ -37,6 +38,7 @@ OPENWEBUI_VENV=/venv/openwebui
 OPENWEBUI_PORT=17500          # internal; the portal serves it on 7500
 LLAMA_URL=http://127.0.0.1:18000/v1
 DRY_RUN=${DRY_RUN:-0}
+REPO_RAW=${REPO_RAW:-https://raw.githubusercontent.com/CrookedDuck/cloud_ai_templates/main}
 FAIL_LOG="${WORKSPACE}/provisioning_failures.txt"
 
 log() { printf '[provision %s] %s\n' "$(date +%H:%M:%S)" "$*"; }
@@ -110,6 +112,30 @@ redirect_stderr=true
 EOF
     supervisorctl reread && supervisorctl update
 }
+
+# Idle watchdog: destroys the instance after IDLE_STOP_MIN minutes without GPU
+# work or traffic (off unless IDLE_STOP_MIN is set; the launcher sets it).
+install_idle_watchdog() {
+    [[ -n ${IDLE_STOP_MIN:-} ]] || return 0
+    if [[ $DRY_RUN == 1 ]]; then log "would install idle-watchdog (${IDLE_STOP_MIN} min)"; return 0; fi
+    if ! curl -fsSL "${REPO_RAW}/idle-watchdog.sh" -o /opt/idle-watchdog.sh; then
+        fail "download of idle-watchdog.sh from ${REPO_RAW}"
+        return 1
+    fi
+    chmod 700 /opt/idle-watchdog.sh
+    cat > /etc/supervisor/conf.d/idle-watchdog.conf << 'EOF'
+[program:idle-watchdog]
+command=/opt/idle-watchdog.sh
+autostart=true
+autorestart=true
+startsecs=0
+stdout_logfile=/dev/stdout
+stdout_logfile_maxbytes=0
+redirect_stderr=true
+EOF
+    supervisorctl reread >/dev/null && supervisorctl update >/dev/null || fail "supervisor service idle-watchdog"
+}
+install_idle_watchdog
 
 case "$CHAT_UI" in
     openwebui)

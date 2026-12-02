@@ -42,6 +42,7 @@
 #    EXTRACT_ZIPS       "false" to keep downloaded .zip files instead of extracting
 #                       them (default: zips are extracted in place and deleted)
 #    AUTO_UPDATE        "false" to skip git pull of already-installed nodes
+#    IDLE_STOP_MIN      destroy the instance after this many idle minutes (idle-watchdog.sh)
 #    DRY_RUN            "1" to print what would happen without doing it
 #
 #  Use commas, never semicolons: vast.ai drops env values containing ";".
@@ -58,6 +59,7 @@ WF_DIR="${COMFYUI_DIR}/user/default/workflows"
 MODEL_PACKS=${MODEL_PACKS:-anime,detailer,upscale,video-i2v}
 MAX_PARALLEL=${MAX_PARALLEL:-4}
 DRY_RUN=${DRY_RUN:-0}
+REPO_RAW=${REPO_RAW:-https://raw.githubusercontent.com/CrookedDuck/cloud_ai_templates/main}
 FAIL_LOG="${WORKSPACE}/provisioning_failures.txt"
 
 HF="https://huggingface.co"
@@ -417,6 +419,29 @@ install_tools() {
 # ----------------------------------------------------------------------------
 #  Main
 # ----------------------------------------------------------------------------
+# Idle watchdog: destroys the instance after IDLE_STOP_MIN minutes without GPU
+# work or traffic (off unless IDLE_STOP_MIN is set; the launcher sets it).
+install_idle_watchdog() {
+    [[ -n ${IDLE_STOP_MIN:-} ]] || return 0
+    if [[ $DRY_RUN == 1 ]]; then log "would install idle-watchdog (${IDLE_STOP_MIN} min)"; return 0; fi
+    if ! curl -fsSL "${REPO_RAW}/idle-watchdog.sh" -o /opt/idle-watchdog.sh; then
+        fail "download of idle-watchdog.sh from ${REPO_RAW}"
+        return 1
+    fi
+    chmod 700 /opt/idle-watchdog.sh
+    cat > /etc/supervisor/conf.d/idle-watchdog.conf << 'EOF'
+[program:idle-watchdog]
+command=/opt/idle-watchdog.sh
+autostart=true
+autorestart=true
+startsecs=0
+stdout_logfile=/dev/stdout
+stdout_logfile_maxbytes=0
+redirect_stderr=true
+EOF
+    supervisorctl reread >/dev/null && supervisorctl update >/dev/null || fail "supervisor service idle-watchdog"
+}
+
 main() {
     log "ComfyUI dir: ${COMFYUI_DIR}"
     log "packs: ${MODEL_PACKS}"
@@ -425,6 +450,7 @@ main() {
         log "WARNING: CIVITAI_TOKEN is not set; most Civitai downloads will fail without it"
     fi
     [[ $DRY_RUN == 1 ]] || : > "$FAIL_LOG"
+    install_idle_watchdog
 
     # Avoid "dubious ownership" git errors (provisioning runs as root)
     export GIT_CONFIG_GLOBAL=/tmp/temporary-git-config

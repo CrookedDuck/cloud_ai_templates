@@ -51,6 +51,8 @@ def validate_endpoints(items: list) -> list[dict]:
         seen.add(name)
         endpoints.load_template(item.get("template", ""))
         merged = {**endpoints.ENDPOINT_DEFAULTS, **item, "name": name}
+        if merged.get("kind") not in ("api", "ui"):
+            raise ValueError(f"{name}: kind must be api or ui")
         for key in ("port", "idle_minutes", "ready_timeout_minutes"):
             merged[key] = int(merged[key])
         for key in ("max_price", "min_reliability", "gpu_ram_gb", "disk_gb", "max_hours"):
@@ -137,6 +139,8 @@ def make_handler(manager: endpoints.Manager):
                 return self.send_json(200, manager.status())
             if method == "GET" and parts == ["templates"]:
                 return self.send_json(200, endpoints.list_templates())
+            if method == "GET" and parts == ["presets"]:
+                return self.send_json(200, manager.missing_presets())
             if method == "POST" and parts == ["settings"]:
                 data = self.json_body()
                 config = manager.config()
@@ -174,6 +178,8 @@ def make_handler(manager: endpoints.Manager):
         # -- proxy ------------------------------------------------------------------
         def proxy(self, method: str, name: str) -> None:
             body = self.body()  # read it even when refusing, to keep the connection clean
+            if manager.endpoint(name).get("kind") == "ui":
+                return self.send_json(400, {"error": f"{name} is a browser UI: use its Open button in the launcher"})
             target = manager.target(name)
             if not target:
                 endpoint = manager.endpoint(name)

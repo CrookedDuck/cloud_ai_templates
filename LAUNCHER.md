@@ -23,17 +23,30 @@ moves it). The launcher listens on 127.0.0.1 only.
 
 ## Endpoints
 
-An endpoint is a name (its URL path), one of the `template-*.json` files in this repo, and limits for renting.
-Two come preset:
+An endpoint is a name, one of the `template-*.json` files in this repo, and limits for renting. A new
+launcher starts with one endpoint per template:
 
-| Endpoint | Template | Port | Max $/h |
-|---|---|---|---|
-| `audio` | `template-music-structure.json` (All-In-One sections) | 8010 | 0.35 |
-| `llm` | `template-llm-api-24gb.json` (Qwen3 30B, OpenAI API) | 8000 | 0.50 |
+| Endpoints | Templates | Kind | Port | Max $/h |
+|---|---|---|---|---|
+| `audio` | music structure (All-In-One) | API | 8010 | 0.35 |
+| `llm`, `llm-api-48gb` | LLM API 24 / 48 GB | API | 8000 | 0.60 / 0.90 |
+| `llm-chat-24gb`, `llm-chat-48gb` | LLM chat (Open WebUI) | browser | 7500 | 0.60 / 0.90 |
+| `anime-studio`, `anime-video`, `animation-lite`, `photoreal-studio`, `photoreal-pro`, `photoreal-video` | ComfyUI presets | browser | 8188 | 0.35–0.90 by GPU size |
 
-Change or add them under **Edit endpoints**: template, max $/hour, minimum reliability, minimum GPU memory
+- **API** endpoints get a local address (`http://127.0.0.1:8800/<name>`) for apps.
+- **Browser** endpoints (ComfyUI, chat) get an **Open** button once ready, which logs you in with the
+  instance's token. You use them directly, not through the launcher, so the launcher can't see that you are
+  busy: their idle stop is the watchdog on the instance (no GPU work or traffic for 30 min by default), plus
+  the hard limit. Raise **Hard limit** for long ComfyUI sessions.
+- Every running endpoint has **Portal** (vast.ai's Instance Portal: logs, Jupyter, tunnels) and **Console**,
+  and **vast.ai console ↗** at the top opens your instance list on cloud.vast.ai.
+
+Already set up before more templates were added? **Edit endpoints → Add repo templates** adds an endpoint for
+every template that has none yet (then **Save endpoints**).
+
+Change endpoints under **Edit endpoints**: template, kind, max $/hour, minimum reliability, minimum GPU memory
 and disk (0 = the template's value), idle stop, start timeout, hard limit, and extra env (e.g. a different
-`LLAMA_MODEL`). **Offers** shows the cheapest machines that currently match.
+`LLAMA_MODEL` or `MODEL_PACKS`). **Offers** shows the cheapest machines that currently match.
 
 ### In your app
 
@@ -57,12 +70,13 @@ A request to an endpoint that is not running starts it when **Auto start** is on
 
 ## Cost safety
 
-- **Idle stop** (default 15 min): no request for that long → the instance is destroyed. A request that is
+- **Idle stop** (default 15 min for API endpoints): no request for that long → the instance is destroyed. A request that is
   still running (a long analysis) counts as use.
 - **Start timeout** (default 40 min): a machine that never gets ready is destroyed instead of billing.
 - **Hard limit** (default 6 h): destroyed after that long, whatever happens.
 - **Closing the launcher** (Ctrl+C) destroys running endpoints (switch off under Account).
-- **Watchdog on the instance**: the launcher passes `IDLE_STOP_MIN` (idle stop + 15 min). `idle-watchdog.sh`
+- **Watchdog on the instance**: the launcher passes `IDLE_STOP_MIN` (API endpoints: idle stop + 15 min;
+  browser endpoints: the idle stop itself). `idle-watchdog.sh`
   on the instance destroys it if the GPU and network stay quiet that long, so a server stops billing even
   if the launcher was killed or your computer went to sleep. It uses the instance's own `CONTAINER_API_KEY`.
 - **Account** lists your balance and any instance the launcher is not managing (rented by hand, or left over),
