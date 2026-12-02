@@ -1,16 +1,22 @@
-"""Small client for the vast.ai REST API (https://console.vast.ai/api/v0).
+"""Small client for the vast.ai REST API (https://docs.vast.ai/api-reference).
 
 Only the calls the launcher needs: search offers, rent, show, stop, destroy,
 list instances and the account balance. Standard library only.
+
+Paths follow the API reference as of 2026-12: the instance list is v1
+(GET /api/v1/instances, paged; v0 answers 410 deprecated_endpoint), the
+other calls are still v0, all without a trailing slash.
 """
 from __future__ import annotations
 
 import json
+import re
 import shlex
 import urllib.error
+import urllib.parse
 import urllib.request
 
-API = "https://console.vast.ai/api/v0"
+API = "https://console.vast.ai/api"
 
 
 class VastError(RuntimeError):
@@ -42,12 +48,33 @@ def parse_docker_options(options: str) -> dict:
 
 
 def runtype_for(template: dict) -> str:
-    """vast.ai's launch-mode string for a template definition (as the CLI builds it)."""
+    """The create-instance runtype for a template definition.
+
+    The API takes one of: ssh, jupyter, args, ssh_proxy, ssh_direct,
+    jupyter_proxy, jupyter_direct.
+    """
     if template.get("runtype") == "args":
         return "args"
     if template.get("runtype") == "jupyter":
-        return "jupyter_direc ssh_direc ssh_proxy" if template.get("jup_direct", True) else "jupyter_proxy ssh_proxy"
-    return "ssh_direc ssh_proxy" if template.get("ssh_direct", True) else "ssh_proxy"
+        return "jupyter_direct" if template.get("jup_direct", True) else "jupyter_proxy"
+    return "ssh_direct" if template.get("ssh_direct", True) else "ssh_proxy"
+
+
+def docker_options(env: dict) -> str:
+    """The env dict from parse_docker_options back into the string the API takes.
+
+    {'-p 8010:8010': '1', 'A': 'b c'} -> '-p 8010:8010 -e A="b c"'
+    """
+    parts = []
+    for key, value in env.items():
+        if key.startswith("-p "):
+            parts.append(key)
+            continue
+        value = str(value)
+        if value == "" or re.search(r'[\s"|;&<>$`\\\']', value):
+            value = '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+        parts.append(f"-e {key}={value}")
+    return " ".join(parts)
 
 
 def exposed_ports(env: dict) -> list[int]:
@@ -99,17 +126,18 @@ class VastClient:
     def search_offers(self, filters: dict, limit: int = 10) -> list[dict]:
         query = {
             "verified": {"eq": True}, "rentable": {"eq": True}, "rented": {"eq": False},
-            "external": {"eq": False}, "type": "on-demand",
+            "external": {"eq": False}, "type": "ondemand",
             "order": [["dph_total", "asc"]], "limit": limit,
         }
         query.update(filters)
-        return self._call("POST", "/bundles/", query).get("offers", [])
+        offers = self._call("POST", "/v0/bundles", query).get("offers", [])
+        return offers if isinstance(offers, list) else [offers]
 
     def rent(self, offer_id: int, *, image: str, env: dict, disk: float, onstart: str = "",
-             runtype: str = "jupyter_direc ssh_direc ssh_proxy", label: str = "") -> int:
-        body = {"client_id": "me", "image": image, "env": env, "disk": disk,
+             runtype: str = "jupyter_direct", label: str = "") -> int:
+        body = {"image": image, "env": docker_options(env), "disk": disk,
                 "onstart": onstart, "runtype": runtype, "label": label}
-        answer = self._call("PUT", f"/asks/{offer_id}/", body)
+        answer = self._call("PUT", f"/v0/asks/{offer_id}", body)
         if not answer.get("success") or not answer.get("new_contract"):
             raise VastError(f"vast.ai did not rent offer {offer_id}: {answer}")
         return int(answer["new_contract"])
@@ -117,7 +145,7 @@ class VastClient:
     # -- instances --------------------------------------------------------
     def instance(self, instance_id: int) -> dict | None:
         try:
-            answer = self._call("GET", f"/instances/{instance_id}/")
+            answer = self._call("GET", f"/v0/instances/{instance_id}")
         except VastError as exc:
             if "HTTP 404" in str(exc):
                 return None
@@ -128,15 +156,23 @@ class VastClient:
         return found or None
 
     def instances(self) -> list[dict]:
-        return self._call("GET", "/instances/").get("instances", [])
+        found, token = [], None
+        for _ in range(40):  # 25 per page; 1000 instances is plenty
+            query = {"limit": 25, **({"after_token": token} if token else {})}
+            page = self._call("GET", "/v1/instances?" + urllib.parse.urlencode(query))
+            found.extend(page.get("instances") or [])
+            token = page.get("next_token")
+            if not token:
+                break
+        return found
 
     def destroy(self, instance_id: int) -> None:
-        self._call("DELETE", f"/instances/{instance_id}/")
+        self._call("DELETE", f"/v0/instances/{instance_id}")
 
     def stop(self, instance_id: int) -> None:
-        self._call("PUT", f"/instances/{instance_id}/", {"state": "stopped"})
+        self._call("PUT", f"/v0/instances/{instance_id}", {"state": "stopped"})
 
     def balance(self) -> float | None:
-        user = self._call("GET", "/users/current/")
-        credit = user.get("credit")
+        user = self._call("GET", "/v0/users/current")
+        credit = user.get("balance", user.get("credit"))
         return float(credit) if credit is not None else None

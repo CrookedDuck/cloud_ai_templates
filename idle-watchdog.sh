@@ -53,12 +53,12 @@ gpu_busy() {
 finish() {
     log "Idle for ${IDLE_STOP_MIN} min: ${IDLE_ACTION} instance ${CONTAINER_ID}"
     if [[ $IDLE_ACTION == stop ]]; then
-        curl -fsS -X PUT "${API}/instances/${CONTAINER_ID}/" -H "Authorization: Bearer ${CONTAINER_API_KEY}" \
+        curl -fsS -X PUT "${API}/instances/${CONTAINER_ID}" -H "Authorization: Bearer ${CONTAINER_API_KEY}" \
              -H 'Content-Type: application/json' -d '{"state": "stopped"}' && return 0
     else
-        curl -fsS -X DELETE "${API}/instances/${CONTAINER_ID}/" -H "Authorization: Bearer ${CONTAINER_API_KEY}" && return 0
+        curl -fsS -X DELETE "${API}/instances/${CONTAINER_ID}" -H "Authorization: Bearer ${CONTAINER_API_KEY}" && return 0
         log "Destroy refused, stopping instead"
-        curl -fsS -X PUT "${API}/instances/${CONTAINER_ID}/" -H "Authorization: Bearer ${CONTAINER_API_KEY}" \
+        curl -fsS -X PUT "${API}/instances/${CONTAINER_ID}" -H "Authorization: Bearer ${CONTAINER_API_KEY}" \
              -H 'Content-Type: application/json' -d '{"state": "stopped"}' && return 0
     fi
     return 1

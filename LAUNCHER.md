@@ -94,5 +94,7 @@ again.
 python -m unittest discover -s launcher/tests
 ```
 
-They use a fake vast.ai API and a fake model server. The calls to the real vast.ai API (`launcher/vast.py`)
-follow vast.ai's REST API (`/bundles/`, `/asks/{id}/`, `/instances/{id}/`), the same calls the `vastai` CLI makes.
+They use a fake vast.ai API and a fake model server. `launcher/vast.py` follows the
+[vast.ai API reference](https://docs.vast.ai/api-reference): the instance list is `GET /api/v1/instances`
+(paged; the v0 list answers 410), offers are `POST /api/v0/bundles`, renting is `PUT /api/v0/asks/{offer}`
+with `env` as a Docker-options string, and show / stop / destroy use `/api/v0/instances/{id}`.

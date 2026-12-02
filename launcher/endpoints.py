@@ -141,7 +141,7 @@ def offer_filters(endpoint: dict, template: dict) -> dict:
     if endpoint.get("max_price"):
         filters["dph_total"] = {"lte": float(endpoint["max_price"])}
     if endpoint.get("min_reliability"):
-        filters["reliability2"] = {"gte": float(endpoint["min_reliability"])}
+        filters["reliability"] = {"gte": float(endpoint["min_reliability"])}
     disk = endpoint.get("disk_gb") or template.get("recommended_disk_space") or 40
     filters["disk_space"] = {"gte": float(disk)}
     return filters
