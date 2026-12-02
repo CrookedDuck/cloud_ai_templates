@@ -106,6 +106,9 @@ instance starts. `ENABLE_HTTPS=true` uses a self-signed certificate that most AP
   model weights (`/workspace`), or destroy it; a new one reinstalls in a few minutes.
 - The same instance can also run the LLM API ([LLM-API.md](LLM-API.md)) only if you add it yourself; the templates
   are separate so each can use the cheapest fitting GPU.
+- `IDLE_STOP_MIN` (optional env): the instance destroys itself after that many minutes without GPU work or
+  traffic ([idle-watchdog.sh](idle-watchdog.sh); `IDLE_ACTION=stop` keeps the disk). The
+  [launcher](LAUNCHER.md) sets it for you and also rents and stops the instance on demand.
 
 ## Troubleshooting
 

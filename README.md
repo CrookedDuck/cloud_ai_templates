@@ -8,6 +8,7 @@ On later boots of the same instance it is skipped, and files that already exist 
 > Looking for a chatbot (LLM) setup instead? See [LLM-CHAT.md](LLM-CHAT.md).
 > Need a private OpenAI-compatible API (with JSON-schema answers) for your own apps? See [LLM-API.md](LLM-API.md).
 > Need song sections, labels and beats from audio? See [MUSIC-STRUCTURE.md](MUSIC-STRUCTURE.md).
+> Want apps to rent the LLM or music-structure server on demand, with a fixed local URL and idle shutdown? See [LAUNCHER.md](LAUNCHER.md).
 
 ## 1. Provisioning script URL
 

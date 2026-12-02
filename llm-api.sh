@@ -19,6 +19,8 @@
 #    LLAMA_MODEL     <HuggingFace GGUF repo>:<quant>   (required)
 #    LLAMA_ARGS      llama-server arguments
 #    API_WAIT_MIN    minutes to wait for the model before giving up (default 60)
+#    IDLE_STOP_MIN   destroy the instance after this many idle minutes (see idle-watchdog.sh)
+#    REPO_RAW        where idle-watchdog.sh is downloaded from
 #    DRY_RUN         "1" to print what would happen without doing it
 #
 #  Use commas, never semicolons, in template env values.
@@ -32,6 +34,7 @@ FAIL_LOG="${WORKSPACE}/provisioning_failures.txt"
 LOCAL_URL=http://127.0.0.1:18000
 API_WAIT_MIN=${API_WAIT_MIN:-60}
 DRY_RUN=${DRY_RUN:-0}
+REPO_RAW=${REPO_RAW:-https://raw.githubusercontent.com/CrookedDuck/cloud_ai_templates/main}
 
 log() { printf '[provision %s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 fail() { log "FAILED: $*"; echo "$*" >> "$FAIL_LOG"; }
@@ -144,6 +147,24 @@ stdout_logfile=/dev/stdout
 stdout_logfile_maxbytes=0
 redirect_stderr=true
 EOF
+# Idle watchdog: destroys the instance after IDLE_STOP_MIN minutes without use
+# (off unless IDLE_STOP_MIN is set; the launcher sets it). See idle-watchdog.sh.
+if curl -fsSL "${REPO_RAW}/idle-watchdog.sh" -o /opt/idle-watchdog.sh; then
+    chmod 700 /opt/idle-watchdog.sh
+    cat > /etc/supervisor/conf.d/idle-watchdog.conf << 'EOF'
+[program:idle-watchdog]
+command=/opt/idle-watchdog.sh
+autostart=true
+autorestart=true
+startsecs=0
+stdout_logfile=/dev/stdout
+stdout_logfile_maxbytes=0
+redirect_stderr=true
+EOF
+else
+    fail "download of idle-watchdog.sh from ${REPO_RAW}"
+fi
+
 supervisorctl reread >/dev/null && supervisorctl update >/dev/null || fail "supervisor service llm-api-check"
 
 log "llama-server is downloading/loading the model on its own."

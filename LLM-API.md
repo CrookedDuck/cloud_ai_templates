@@ -124,6 +124,9 @@ unless they are told to trust it.
 - **Stop** keeps the disk with the downloaded model (small storage fee) but the same machine may be busy when you
   want it back. **Destroy** removes everything; the next instance downloads the model again.
 - After a restart, read `api-info.txt` again: the external port can change.
+- `IDLE_STOP_MIN` (optional env): the instance destroys itself after that many minutes without GPU work or
+  traffic ([idle-watchdog.sh](idle-watchdog.sh); `IDLE_ACTION=stop` keeps the disk). The
+  [launcher](LAUNCHER.md) sets it for you and also rents and stops the instance on demand.
 
 ## Troubleshooting
 
