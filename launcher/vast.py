@@ -133,10 +133,15 @@ class VastClient:
         offers = self._call("POST", "/v0/bundles", query).get("offers", [])
         return offers if isinstance(offers, list) else [offers]
 
-    def rent(self, offer_id: int, *, image: str, env: dict, disk: float, onstart: str = "",
-             runtype: str = "jupyter_direct", label: str = "") -> int:
-        body = {"image": image, "env": docker_options(env), "disk": disk,
-                "onstart": onstart, "runtype": runtype, "label": label}
+    def rent(self, offer_id: int, *, image: str = "", env: dict, disk: float, onstart: str = "",
+             runtype: str = "jupyter_direct", label: str = "", template_hash: str = "") -> int:
+        """Rent an offer. With template_hash, vast.ai takes image, ports, onstart and
+        launch mode from that template and merges env into the template's env."""
+        if template_hash:
+            body = {"template_hash_id": template_hash, "env": docker_options(env), "disk": disk, "label": label}
+        else:
+            body = {"image": image, "env": docker_options(env), "disk": disk,
+                    "onstart": onstart, "runtype": runtype, "label": label}
         answer = self._call("PUT", f"/v0/asks/{offer_id}", body)
         if not answer.get("success") or not answer.get("new_contract"):
             raise VastError(f"vast.ai did not rent offer {offer_id}: {answer}")
@@ -171,6 +176,26 @@ class VastClient:
 
     def stop(self, instance_id: int) -> None:
         self._call("PUT", f"/v0/instances/{instance_id}", {"state": "stopped"})
+
+    # -- templates ----------------------------------------------------------
+    def _templates(self, filters: dict) -> list[dict]:
+        query = urllib.parse.urlencode({"select_filters": json.dumps(filters), "select_cols": json.dumps(["*"])})
+        return self._call("GET", "/v0/template?" + query).get("templates") or []
+
+    def my_templates(self) -> list[dict]:
+        """Templates this account created, private ones included.
+
+        Template search returns public templates too, so it is narrowed to the
+        account's own id (creator_id)."""
+        user_id = self._call("GET", "/v0/users/current").get("id")
+        if user_id is None:
+            raise VastError("vast.ai did not say which account this key belongs to")
+        found = self._templates({"creator_id": {"eq": user_id}})
+        return [t for t in found if t.get("creator_id") in (None, user_id)]
+
+    def template(self, hash_id: str) -> dict | None:
+        found = self._templates({"hash_id": {"eq": hash_id}})
+        return found[0] if found else None
 
     def balance(self) -> float | None:
         user = self._call("GET", "/v0/users/current")

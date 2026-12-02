@@ -49,7 +49,12 @@ def validate_endpoints(items: list) -> list[dict]:
         if name in seen:
             raise ValueError(f"Endpoint name {name!r} is used twice")
         seen.add(name)
-        endpoints.load_template(item.get("template", ""))
+        ref = str(item.get("template", ""))
+        if ref.startswith(endpoints.VAST_PREFIX):
+            if not re.fullmatch(r"[A-Za-z0-9_-]{4,80}", ref[len(endpoints.VAST_PREFIX):]):
+                raise ValueError(f"{name}: {ref!r} is not a vast.ai template hash")
+        else:
+            endpoints.load_template(ref)
         merged = {**endpoints.ENDPOINT_DEFAULTS, **item, "name": name}
         if merged.get("kind") not in ("api", "ui"):
             raise ValueError(f"{name}: kind must be api or ui")
@@ -139,6 +144,8 @@ def make_handler(manager: endpoints.Manager):
                 return self.send_json(200, manager.status())
             if method == "GET" and parts == ["templates"]:
                 return self.send_json(200, endpoints.list_templates())
+            if method == "GET" and parts == ["vast-templates"]:
+                return self.send_json(200, manager.account_templates())
             if method == "GET" and parts == ["presets"]:
                 return self.send_json(200, manager.missing_presets())
             if method == "POST" and parts == ["settings"]:
