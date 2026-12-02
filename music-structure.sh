@@ -17,7 +17,8 @@
 #    STRUCTURE_MODEL   harmonix-all (default) or harmonix-fold0 … harmonix-fold7
 #    STRUCTURE_MAX_MB  largest upload in MB (default 300)
 #    AIO_VERSION       pin all-in-one-infer, e.g. "3.1.0" (default: latest)
-#    REPO_RAW          where music-structure-api.py is downloaded from
+#    REPO_RAW          where music-structure-api.py and idle-watchdog.sh are downloaded from
+#    IDLE_STOP_MIN     destroy the instance after this many idle minutes (see idle-watchdog.sh)
 #                      (default: this repository's main branch)
 #    HF_TOKEN          optional, HuggingFace token
 #    DRY_RUN           "1" to print what would happen without doing it
@@ -205,6 +206,24 @@ stdout_logfile=/dev/stdout
 stdout_logfile_maxbytes=0
 redirect_stderr=true
 EOF
+
+# Idle watchdog: destroys the instance after IDLE_STOP_MIN minutes without use
+# (off unless IDLE_STOP_MIN is set; the launcher sets it). See idle-watchdog.sh.
+if curl -fsSL "${REPO_RAW}/idle-watchdog.sh" -o /opt/idle-watchdog.sh; then
+    chmod 700 /opt/idle-watchdog.sh
+    cat > /etc/supervisor/conf.d/idle-watchdog.conf << 'EOF'
+[program:idle-watchdog]
+command=/opt/idle-watchdog.sh
+autostart=true
+autorestart=true
+startsecs=0
+stdout_logfile=/dev/stdout
+stdout_logfile_maxbytes=0
+redirect_stderr=true
+EOF
+else
+    fail "download of idle-watchdog.sh from ${REPO_RAW}"
+fi
 
 supervisorctl reread >/dev/null && supervisorctl update >/dev/null || fail "supervisor services"
 

@@ -1,0 +1,368 @@
+"""Endpoints: named vast.ai servers the launcher rents, watches and shuts down.
+
+An endpoint is a template from this repo (template-*.json) plus rental limits
+(max $/hour, reliability) and idle rules. Starting one finds the cheapest
+matching offer, rents it with a fresh API token, waits until the server's
+health check answers, then the local proxy forwards requests to it.
+"""
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import threading
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import vast
+
+REPO = Path(__file__).resolve().parent.parent
+LABEL_PREFIX = "vast-launcher:"
+
+DEFAULT_ENDPOINTS = [
+    {"name": "audio", "title": "Audio model (music structure)", "template": "template-music-structure.json",
+     "port": 8010, "health": "/health", "max_price": 0.35, "min_reliability": 0.97,
+     "idle_minutes": 15, "auto_start": True},
+    {"name": "llm", "title": "LLM API (Qwen3 30B, 24 GB)", "template": "template-llm-api-24gb.json",
+     "port": 8000, "health": "/health", "max_price": 0.50, "min_reliability": 0.97,
+     "idle_minutes": 15, "auto_start": True},
+]
+
+ENDPOINT_DEFAULTS = {
+    "title": "", "template": "", "port": 8000, "health": "/health", "max_price": 0.5,
+    "min_reliability": 0.97, "gpu_ram_gb": 0, "disk_gb": 0, "idle_minutes": 15,
+    "ready_timeout_minutes": 40, "max_hours": 6, "auto_start": True, "extra_env": {},
+}
+
+
+def default_config() -> dict:
+    return {"api_key": "", "listen_port": 8800, "destroy_on_exit": True,
+            "endpoints": [dict(ENDPOINT_DEFAULTS, **e) for e in DEFAULT_ENDPOINTS]}
+
+
+class Store:
+    """config.json (settings, endpoints) and state.json (running instances)."""
+
+    def __init__(self, home: Path):
+        self.home = home
+        self.home.mkdir(parents=True, exist_ok=True)
+        self.config_path = home / "config.json"
+        self.state_path = home / "state.json"
+
+    def _read(self, path: Path, default):
+        try:
+            return json.loads(path.read_text())
+        except (OSError, ValueError):
+            return default
+
+    def _write(self, path: Path, data) -> None:
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=2))
+        os.chmod(tmp, 0o600)  # holds the API key and instance tokens
+        tmp.replace(path)
+
+    def config(self) -> dict:
+        config = self._read(self.config_path, None)
+        if config is None:
+            config = default_config()
+            self._write(self.config_path, config)
+        config.setdefault("endpoints", [])
+        config["endpoints"] = [dict(ENDPOINT_DEFAULTS, **e) for e in config["endpoints"]]
+        return config
+
+    def save_config(self, config: dict) -> None:
+        self._write(self.config_path, config)
+
+    def state(self) -> dict:
+        return self._read(self.state_path, {})
+
+    def save_state(self, state: dict) -> None:
+        self._write(self.state_path, state)
+
+
+def load_template(name: str) -> dict:
+    path = (REPO / name).resolve()
+    if path.parent != REPO or not path.name.startswith("template-") or path.suffix != ".json":
+        raise vast.VastError(f"Unknown template {name!r}: use a template-*.json file from this repo")
+    return json.loads(path.read_text())
+
+
+def list_templates() -> list[dict]:
+    found = []
+    for path in sorted(REPO.glob("template-*.json")):
+        try:
+            data = json.loads(path.read_text())
+        except ValueError:
+            continue
+        env = vast.parse_docker_options(data.get("env", ""))
+        found.append({"file": path.name, "name": data.get("name", path.stem),
+                      "ports": vast.exposed_ports(env), "disk_gb": data.get("recommended_disk_space")})
+    return found
+
+
+def offer_filters(endpoint: dict, template: dict) -> dict:
+    filters = dict(template.get("extra_filters") or {})
+    if endpoint.get("gpu_ram_gb"):
+        filters["gpu_ram"] = {"gte": float(endpoint["gpu_ram_gb"]) * 1000}
+    if endpoint.get("max_price"):
+        filters["dph_total"] = {"lte": float(endpoint["max_price"])}
+    if endpoint.get("min_reliability"):
+        filters["reliability2"] = {"gte": float(endpoint["min_reliability"])}
+    disk = endpoint.get("disk_gb") or template.get("recommended_disk_space") or 40
+    filters["disk_space"] = {"gte": float(disk)}
+    return filters
+
+
+def check_health(url: str, token: str, timeout: float = 8) -> str:
+    """'ready', 'loading' or 'unauthorized' for the server at url."""
+    request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            body = response.read(4096)
+    except urllib.error.HTTPError as exc:
+        return "unauthorized" if exc.code in (401, 403) else "loading"
+    except (urllib.error.URLError, OSError):
+        return "loading"
+    try:
+        status = json.loads(body).get("status", "ok")
+    except (ValueError, AttributeError):
+        status = "ok"
+    return "ready" if status == "ok" else "loading"
+
+
+@dataclass
+class Runtime:
+    """What the launcher knows about one endpoint right now."""
+    status: str = "stopped"  # stopped, searching, starting, loading, ready, stopping, error
+    message: str = ""
+    instance_id: int | None = None
+    token: str = ""
+    ip: str = ""
+    public_port: int | None = None
+    price: float = 0.0
+    started_at: float = 0.0
+    rented_at: float = 0.0
+    last_used: float = 0.0
+    error_at: float = 0.0
+    active: int = 0  # proxied requests in flight
+    gpu: str = ""
+    lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    def public(self) -> dict:
+        hours = (time.time() - self.rented_at) / 3600 if self.rented_at else 0
+        return {"status": self.status, "message": self.message, "instance_id": self.instance_id,
+                "address": f"{self.ip}:{self.public_port}" if self.ip and self.public_port else "",
+                "price": round(self.price, 3), "gpu": self.gpu,
+                "running_minutes": round(hours * 60, 1), "cost": round(hours * self.price, 3),
+                "idle_minutes": round((time.time() - self.last_used) / 60, 1) if self.last_used else None}
+
+
+class Manager:
+    def __init__(self, store: Store, client_factory=vast.VastClient, health=check_health,
+                 clock=time.time):
+        self.store = store
+        self.client_factory = client_factory
+        self.health = health
+        self.clock = clock
+        self.runtimes: dict[str, Runtime] = {}
+        self._restore()
+
+    # -- helpers ------------------------------------------------------------
+    def config(self) -> dict:
+        return self.store.config()
+
+    def client(self) -> vast.VastClient:
+        return self.client_factory(self.config().get("api_key", ""))
+
+    def endpoint(self, name: str) -> dict | None:
+        return next((e for e in self.config()["endpoints"] if e["name"] == name), None)
+
+    def runtime(self, name: str) -> Runtime:
+        return self.runtimes.setdefault(name, Runtime())
+
+    def _persist(self) -> None:
+        self.store.save_state({name: {"instance_id": rt.instance_id, "token": rt.token,
+                                      "rented_at": rt.rented_at}
+                               for name, rt in self.runtimes.items() if rt.instance_id})
+
+    def _restore(self) -> None:
+        for name, saved in self.store.state().items():
+            rt = self.runtime(name)
+            rt.instance_id = saved.get("instance_id")
+            rt.token = saved.get("token", "")
+            rt.rented_at = saved.get("rented_at") or self.clock()
+            rt.last_used = self.clock()
+            rt.status = "starting"
+            rt.message = "Reattaching to the running instance"
+
+    def target(self, name: str) -> tuple[str, str] | None:
+        """(base URL, token) of a ready endpoint, else None."""
+        rt = self.runtimes.get(name)
+        if rt and rt.status == "ready" and rt.ip and rt.public_port:
+            return f"http://{rt.ip}:{rt.public_port}", rt.token
+        return None
+
+    def touch(self, name: str) -> None:
+        self.runtime(name).last_used = self.clock()
+
+    def status(self) -> dict:
+        config = self.config()
+        return {"endpoints": [dict(e, runtime=self.runtime(e["name"]).public()) for e in config["endpoints"]],
+                "has_key": bool(config.get("api_key")), "listen_port": config.get("listen_port", 8800),
+                "destroy_on_exit": config.get("destroy_on_exit", True)}
+
+    # -- start / stop ---------------------------------------------------------
+    def offers(self, name: str, limit: int = 5) -> list[dict]:
+        endpoint = self.endpoint(name)
+        if not endpoint:
+            raise vast.VastError(f"No endpoint named {name!r}")
+        template = load_template(endpoint["template"])
+        return self.client().search_offers(offer_filters(endpoint, template), limit=limit)
+
+    def start(self, name: str) -> Runtime:
+        """Rent an instance for the endpoint (returns at once; the monitor finishes the start)."""
+        endpoint = self.endpoint(name)
+        if not endpoint:
+            raise vast.VastError(f"No endpoint named {name!r}")
+        rt = self.runtime(name)
+        with rt.lock:
+            if rt.status in ("searching", "starting", "loading", "ready"):
+                return rt
+            rt.status, rt.message = "searching", "Looking for the cheapest matching GPU"
+        threading.Thread(target=self._rent, args=(name, endpoint), daemon=True).start()
+        return rt
+
+    def _rent(self, name: str, endpoint: dict) -> None:
+        rt = self.runtime(name)
+        try:
+            template = load_template(endpoint["template"])
+            client = self.client()
+            offers = client.search_offers(offer_filters(endpoint, template), limit=5)
+            if not offers:
+                raise vast.VastError(f"No offer under ${endpoint['max_price']}/h matches; raise the max price")
+            env = vast.parse_docker_options(template.get("env", ""))
+            token = secrets.token_urlsafe(24)
+            env["OPEN_BUTTON_TOKEN"] = token
+            # The instance destroys itself if nothing uses it for a while, even if
+            # this launcher is closed or the computer sleeps (idle-watchdog.sh).
+            env["IDLE_STOP_MIN"] = str(int(endpoint["idle_minutes"]) + 15)
+            env.update({k: str(v) for k, v in (endpoint.get("extra_env") or {}).items()})
+            disk = endpoint.get("disk_gb") or template.get("recommended_disk_space") or 40
+            last_error = None
+            for offer in offers[:3]:  # an offer can be taken between search and rent
+                try:
+                    instance_id = client.rent(
+                        offer["id"], image=f"{template['image']}:{template.get('tag', 'latest')}", env=env,
+                        disk=disk, onstart=template.get("onstart", ""), runtype=vast.runtype_for(template),
+                        label=LABEL_PREFIX + name)
+                    break
+                except vast.VastError as exc:
+                    last_error = exc
+            else:
+                raise last_error or vast.VastError("Could not rent an offer")
+            with rt.lock:
+                now = self.clock()
+                rt.instance_id, rt.token, rt.rented_at, rt.last_used = instance_id, token, now, now
+                rt.started_at = now
+                rt.price = float(offer.get("dph_total") or 0)
+                rt.gpu = f"{offer.get('num_gpus', 1)}x {offer.get('gpu_name', '')}".strip()
+                rt.status, rt.message = "starting", "Instance rented, waiting for it to boot"
+            self._persist()
+        except Exception as exc:  # shown in the UI
+            with rt.lock:
+                rt.status, rt.message, rt.error_at = "error", str(exc), self.clock()
+
+    def stop(self, name: str, reason: str = "Stopped") -> None:
+        rt = self.runtime(name)
+        with rt.lock:
+            instance_id = rt.instance_id
+            rt.status, rt.message = "stopping", reason
+        if instance_id:
+            try:
+                self.client().destroy(instance_id)
+            except vast.VastError as exc:
+                with rt.lock:
+                    rt.status, rt.message = "error", f"Destroy failed, check vast.ai: {exc}"
+                return
+        with rt.lock:
+            self.runtimes[name] = Runtime(status="stopped", message=reason)
+        self._persist()
+
+    def stop_all(self, reason: str) -> None:
+        for name, rt in list(self.runtimes.items()):
+            if rt.instance_id:
+                self.stop(name, reason)
+
+    # -- monitor ---------------------------------------------------------------
+    def tick(self) -> None:
+        """One round of checks; the launcher calls this every few seconds."""
+        for endpoint in self.config()["endpoints"]:
+            name = endpoint["name"]
+            rt = self.runtimes.get(name)
+            if not rt or not rt.instance_id or rt.status in ("stopping", "searching"):
+                continue
+            try:
+                self._check(name, endpoint, rt)
+            except vast.VastError as exc:
+                rt.message = f"vast.ai check failed: {exc}"
+
+    def _check(self, name: str, endpoint: dict, rt: Runtime) -> None:
+        now = self.clock()
+        if rt.rented_at and now - rt.rented_at > float(endpoint["max_hours"]) * 3600:
+            return self.stop(name, f"Stopped after the {endpoint['max_hours']} h limit")
+        if rt.status == "ready":
+            idle = (now - rt.last_used) / 60
+            if rt.active == 0 and idle >= float(endpoint["idle_minutes"]):
+                return self.stop(name, f"Stopped after {endpoint['idle_minutes']} min without requests")
+        instance = self.client().instance(rt.instance_id)
+        if instance is None:
+            self.runtimes[name] = Runtime(status="stopped", message="The instance is gone on vast.ai")
+            return self._persist()
+        rt.price = float(instance.get("dph_total") or rt.price)
+        rt.gpu = rt.gpu or f"{instance.get('num_gpus', 1)}x {instance.get('gpu_name', '')}"
+        actual = instance.get("actual_status") or ""
+        if actual in ("exited", "stopped", "offline") and instance.get("intended_status") != "running":
+            return self.stop(name, f"The instance is {actual} on vast.ai")
+        ip = instance.get("public_ipaddr") or ""
+        port = vast.mapped_port(instance, int(endpoint["port"]))
+        if actual != "running" or not ip or not port:
+            rt.status = "starting"
+            rt.message = instance.get("status_msg") or f"Instance {actual or 'loading'}"
+            return self._check_timeout(name, endpoint, rt, now)
+        rt.ip, rt.public_port = ip.strip(), port
+        url = f"http://{rt.ip}:{port}{endpoint['health']}"
+        result = self.health(url, rt.token)
+        if result == "unauthorized" and instance.get("jupyter_token") and instance["jupyter_token"] != rt.token:
+            # Some images replace OPEN_BUTTON_TOKEN with their own; vast reports it here.
+            if self.health(url, instance["jupyter_token"]) != "unauthorized":
+                rt.token = instance["jupyter_token"]
+                self._persist()
+                result = self.health(url, rt.token)
+        if result == "ready":
+            if rt.status != "ready":
+                rt.last_used = now  # idle time counts from the moment it is ready
+            rt.status, rt.message = "ready", "Ready"
+        elif result == "unauthorized":
+            rt.status, rt.message = "error", "The server refuses the token (check OPEN_BUTTON_TOKEN in the template)"
+        else:
+            rt.status, rt.message = "loading", "Server is up, loading the model (first start downloads it)"
+            self._check_timeout(name, endpoint, rt, now)
+
+    def _check_timeout(self, name: str, endpoint: dict, rt: Runtime, now: float) -> None:
+        if now - rt.rented_at > float(endpoint["ready_timeout_minutes"]) * 60:
+            self.stop(name, f"Not ready after {endpoint['ready_timeout_minutes']} min, destroyed it")
+
+    def orphans(self) -> list[dict]:
+        """Instances on the account that no endpoint is tracking."""
+        tracked = {rt.instance_id for rt in self.runtimes.values() if rt.instance_id}
+        found = []
+        for inst in self.client().instances():
+            if inst.get("id") in tracked:
+                continue
+            found.append({"id": inst.get("id"), "label": inst.get("label") or "",
+                          "status": inst.get("actual_status"), "gpu": inst.get("gpu_name"),
+                          "price": inst.get("dph_total")})
+        return found

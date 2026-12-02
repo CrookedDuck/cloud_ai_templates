@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vast.ai launcher</title>
+<style>
+  :root { --bg:#14161b; --card:#1d2027; --line:#2c313b; --text:#e6e8ec; --muted:#9097a3; --accent:#5aa9ff;
+          --ok:#4cc38a; --warn:#e5b454; --bad:#ef6a6a; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 20px 60px; }
+  h1 { font-size: 20px; margin: 0 0 4px; } h2 { font-size: 15px; margin: 28px 0 10px; color: var(--muted);
+  text-transform: uppercase; letter-spacing: .06em; }
+  .muted { color: var(--muted); } .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:12px; }
+  .ep-head { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; }
+  .ep-title { font-weight:600; font-size:15px; } .url { font-family: ui-monospace, monospace; font-size:13px; }
+  .pill { display:inline-block; padding:2px 9px; border-radius:99px; font-size:12px; font-weight:600; background:#2c313b; }
+  .pill.ready { background:rgba(76,195,138,.18); color:var(--ok); }
+  .pill.starting, .pill.loading, .pill.searching, .pill.stopping { background:rgba(229,180,84,.18); color:var(--warn); }
+  .pill.error { background:rgba(239,106,106,.18); color:var(--bad); }
+  .stats { display:flex; gap:18px; flex-wrap:wrap; margin-top:8px; color:var(--muted); font-size:13px; }
+  .stats b { color:var(--text); font-weight:600; }
+  button { background:#2c313b; color:var(--text); border:1px solid var(--line); border-radius:7px; padding:6px 12px;
+           font:inherit; cursor:pointer; } button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#08111d; font-weight:600; }
+  button.danger:hover { border-color:var(--bad); color:var(--bad); }
+  input, select { background:#111318; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px 8px; font:inherit; }
+  label { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--muted); }
+  .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap:10px; margin-top:10px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; } td, th { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); }
+  #toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#2c313b; padding:8px 14px;
+           border-radius:8px; display:none; max-width:80%; }
+</style>
+</head>
+<body>
+<main>
+  <h1>vast.ai launcher</h1>
+  <div class="muted">Point your apps at an endpoint's local address. It starts on vast.ai when needed and is destroyed when idle.</div>
+
+  <h2>Endpoints</h2>
+  <div id="endpoints"></div>
+
+  <h2>Account</h2>
+  <div class="card">
+    <div class="row">
+      <label style="flex:1">vast.ai API key <input id="apiKey" type="password" placeholder="leave empty to keep the saved key"></label>
+      <label>&nbsp;<span class="row"><input type="checkbox" id="destroyOnExit"> Destroy running endpoints when the launcher closes</span></label>
+      <label>&nbsp;<button class="primary" onclick="saveAccount()">Save</button></label>
+    </div>
+    <div class="stats" id="account"></div>
+    <div id="untracked"></div>
+  </div>
+
+  <h2>Edit endpoints</h2>
+  <div id="editor"></div>
+  <div class="row"><button onclick="addEndpoint()">Add endpoint</button><button class="primary" onclick="saveEndpoints()">Save endpoints</button></div>
+</main>
+<div id="toast"></div>
+<script>
+let status = null, templates = [], editing = null;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function toast(msg) { const t = $('toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 5000); }
+
+async function call(method, path, body) {
+  const res = await fetch('/api/' + path, { method, headers: {'Content-Type': 'application/json'}, body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+function renderEndpoints() {
+  const base = location.origin;
+  $('endpoints').innerHTML = status.endpoints.map(e => {
+    const r = e.runtime, running = ['searching','starting','loading','ready'].includes(r.status);
+    return `<div class="card">
+      <div class="ep-head">
+        <div><div class="ep-title">${esc(e.title || e.name)} <span class="pill ${esc(r.status)}">${esc(r.status)}</span></div>
+          <div class="url">${esc(base)}/${esc(e.name)} <button onclick="navigator.clipboard.writeText('${esc(base)}/${esc(e.name)}');toast('Copied')">Copy</button></div>
+          <div class="muted">${esc(r.message)}</div></div>
+        <div class="row">
+          <button onclick="offers('${esc(e.name)}')">Offers</button>
+          ${running ? `<button class="danger" onclick="act('${esc(e.name)}','stop')">Stop</button>`
+                    : `<button class="primary" onclick="act('${esc(e.name)}','start')">Start</button>`}
+        </div>
+      </div>
+      <div class="stats">
+        <span>Template <b>${esc(e.template)}</b></span>
+        <span>Max <b>$${Number(e.max_price).toFixed(2)}/h</b></span>
+        <span>Idle stop <b>${esc(e.idle_minutes)} min</b></span>
+        ${r.gpu ? `<span>GPU <b>${esc(r.gpu)}</b></span>` : ''}
+        ${r.instance_id ? `<span>Price <b>$${r.price.toFixed(3)}/h</b></span><span>Running <b>${r.running_minutes} min</b></span><span>Cost so far <b>$${r.cost.toFixed(3)}</b></span>` : ''}
+        ${r.status === 'ready' && r.idle_minutes !== null ? `<span>Idle <b>${r.idle_minutes} min</b></span>` : ''}
+      </div>
+      <div id="offers-${esc(e.name)}"></div>
+    </div>`;
+  }).join('');
+}
+
+function renderEditor() {
+  const opts = (sel) => templates.map(t => `<option value="${esc(t.file)}" ${t.file === sel ? 'selected' : ''}>${esc(t.name)} (${esc(t.file)})</option>`).join('');
+  const num = (i, key, label, step) => `<label>${label}<input type="number" step="${step}" value="${esc(editing[i][key])}" onchange="editing[${i}].${key}=this.value"></label>`;
+  $('editor').innerHTML = editing.map((e, i) => `<div class="card">
+    <div class="row">
+      <label>Name (URL path)<input value="${esc(e.name)}" onchange="editing[${i}].name=this.value"></label>
+      <label style="flex:1">Title<input value="${esc(e.title)}" onchange="editing[${i}].title=this.value"></label>
+      <label>&nbsp;<button class="danger" onclick="editing.splice(${i},1);renderEditor()">Remove</button></label>
+    </div>
+    <div class="grid">
+      <label>Template<select onchange="editing[${i}].template=this.value">${opts(e.template)}</select></label>
+      ${num(i,'port','Server port in the template',1)}
+      <label>Health path<input value="${esc(e.health)}" onchange="editing[${i}].health=this.value"></label>
+      ${num(i,'max_price','Max $/hour',0.01)}
+      ${num(i,'min_reliability','Min reliability (0–1)',0.01)}
+      ${num(i,'gpu_ram_gb','Min GPU GB (0 = template)',1)}
+      ${num(i,'disk_gb','Disk GB (0 = template)',1)}
+      ${num(i,'idle_minutes','Idle stop (min)',1)}
+      ${num(i,'ready_timeout_minutes','Give up if not ready (min)',1)}
+      ${num(i,'max_hours','Hard limit (hours)',0.5)}
+      <label>Auto start on request<select onchange="editing[${i}].auto_start=this.value==='1'"><option value="1" ${e.auto_start?'selected':''}>Yes</option><option value="0" ${!e.auto_start?'selected':''}>No</option></select></label>
+    </div>
+    <label style="margin-top:10px">Extra env (JSON, e.g. {"LLAMA_MODEL": "..."})<input value="${esc(JSON.stringify(e.extra_env || {}))}" onchange="try{editing[${i}].extra_env=JSON.parse(this.value||'{}')}catch(x){toast('Extra env is not valid JSON')}"></label>
+  </div>`).join('');
+}
+
+async function refresh() {
+  try { status = await call('GET', 'status'); } catch (e) { return; }
+  renderEndpoints();
+  $('destroyOnExit').checked = status.destroy_on_exit;
+  if (!editing) { editing = status.endpoints.map(({runtime, ...e}) => e); renderEditor(); }
+}
+
+async function loadAccount() {
+  if (!status || !status.has_key) { $('account').innerHTML = '<span>Add your API key (vast.ai → Account → Keys).</span>'; return; }
+  try {
+    const a = await call('GET', 'account');
+    $('account').innerHTML = `<span>Balance <b>$${a.balance === null ? '?' : a.balance.toFixed(2)}</b></span>`;
+    $('untracked').innerHTML = a.untracked.length ? `<p class="muted">Instances on your account the launcher is not managing (they still bill):</p>
+      <table><tr><th>ID</th><th>Label</th><th>Status</th><th>GPU</th><th>$/h</th><th></th></tr>${a.untracked.map(i =>
+      `<tr><td>${esc(i.id)}</td><td>${esc(i.label)}</td><td>${esc(i.status)}</td><td>${esc(i.gpu)}</td><td>${esc(Number(i.price||0).toFixed(3))}</td>
+       <td><button class="danger" onclick="destroyInstance(${Number(i.id)})">Destroy</button></td></tr>`).join('')}</table>` : '';
+  } catch (e) { $('account').innerHTML = `<span style="color:var(--bad)">${esc(e.message)}</span>`; }
+}
+
+async function act(name, action) { try { status = await call('POST', `endpoints/${name}/${action}`); renderEndpoints(); } catch (e) { toast(e.message); } }
+async function offers(name) {
+  const box = $('offers-' + name); box.innerHTML = '<p class="muted">Searching…</p>';
+  try {
+    const list = await call('GET', `endpoints/${name}/offers`);
+    box.innerHTML = list.length ? `<table><tr><th>GPU</th><th>$/h</th><th>Reliability</th><th>Down Mbps</th><th>Location</th></tr>${list.map(o =>
+      `<tr><td>${esc(o.num_gpus)}x ${esc(o.gpu_name)}</td><td>${esc(Number(o.dph_total).toFixed(3))}</td><td>${esc(Number(o.reliability2 ?? o.reliability ?? 0).toFixed(3))}</td><td>${esc(Math.round(o.inet_down||0))}</td><td>${esc(o.geolocation)}</td></tr>`).join('')}</table>`
+      : '<p class="muted">No offers match. Raise the max price or lower the reliability.</p>';
+  } catch (e) { box.innerHTML = `<p style="color:var(--bad)">${esc(e.message)}</p>`; }
+}
+async function destroyInstance(id) {
+  if (!confirm(`Destroy instance ${id}? Its disk is deleted.`)) return;
+  try { await call('POST', `instances/${id}/destroy`); loadAccount(); } catch (e) { toast(e.message); }
+}
+async function saveAccount() {
+  try { status = await call('POST', 'settings', { api_key: $('apiKey').value, destroy_on_exit: $('destroyOnExit').checked }); $('apiKey').value = ''; toast('Saved'); loadAccount(); }
+  catch (e) { toast(e.message); }
+}
+function addEndpoint() {
+  editing.push({ name: 'new', title: '', template: templates[0]?.file || '', port: 8000, health: '/health', max_price: 0.5,
+    min_reliability: 0.97, gpu_ram_gb: 0, disk_gb: 0, idle_minutes: 15, ready_timeout_minutes: 40, max_hours: 6, auto_start: true, extra_env: {} });
+  renderEditor();
+}
+async function saveEndpoints() {
+  try { status = await call('POST', 'settings', { endpoints: editing }); editing = status.endpoints.map(({runtime, ...e}) => e); renderEditor(); renderEndpoints(); toast('Endpoints saved'); }
+  catch (e) { toast(e.message); }
+}
+
+(async () => {
+  templates = await call('GET', 'templates');
+  await refresh(); loadAccount();
+  setInterval(refresh, 3000); setInterval(loadAccount, 60000);
+})();
+</script>
+</body>
+</html>
