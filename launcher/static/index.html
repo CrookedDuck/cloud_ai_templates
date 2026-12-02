@@ -24,6 +24,10 @@
   .stats b { color:var(--text); font-weight:600; }
   button { background:#2c313b; color:var(--text); border:1px solid var(--line); border-radius:7px; padding:6px 12px;
            font:inherit; cursor:pointer; } button:hover { border-color:var(--accent); }
+  a.btn { display:inline-block; background:#2c313b; color:var(--text); border:1px solid var(--line); border-radius:7px;
+          padding:6px 12px; text-decoration:none; } a.btn:hover { border-color:var(--accent); }
+  a.btn.primary { background:var(--accent); border-color:var(--accent); color:#08111d; font-weight:600; }
+  .kind { font-size:11px; color:var(--muted); border:1px solid var(--line); border-radius:4px; padding:0 5px; margin-left:4px; }
   button.primary { background:var(--accent); border-color:var(--accent); color:#08111d; font-weight:600; }
   button.danger:hover { border-color:var(--bad); color:var(--bad); }
   input, select { background:#111318; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px 8px; font:inherit; }
@@ -36,7 +40,10 @@
 </head>
 <body>
 <main>
-  <h1>vast.ai launcher</h1>
+  <div class="row" style="justify-content:space-between">
+    <h1>vast.ai launcher</h1>
+    <a class="btn" href="https://cloud.vast.ai/instances/" target="_blank" rel="noopener" id="consoleLink">vast.ai console ↗</a>
+  </div>
   <div class="muted">Point your apps at an endpoint's local address. It starts on vast.ai when needed and is destroyed when idle.</div>
 
   <h2>Endpoints</h2>
@@ -55,7 +62,7 @@
 
   <h2>Edit endpoints</h2>
   <div id="editor"></div>
-  <div class="row"><button onclick="addEndpoint()">Add endpoint</button><button class="primary" onclick="saveEndpoints()">Save endpoints</button></div>
+  <div class="row"><button onclick="addRepoTemplates()">Add repo templates</button><button onclick="addEndpoint()">Add endpoint</button><button class="primary" onclick="saveEndpoints()">Save endpoints</button></div>
 </main>
 <div id="toast"></div>
 <script>
@@ -78,10 +85,14 @@ function renderEndpoints() {
     const r = e.runtime, running = ['searching','starting','loading','ready'].includes(r.status);
     return `<div class="card">
       <div class="ep-head">
-        <div><div class="ep-title">${esc(e.title || e.name)} <span class="pill ${esc(r.status)}">${esc(r.status)}</span></div>
-          <div class="url">${esc(base)}/${esc(e.name)} <button onclick="navigator.clipboard.writeText('${esc(base)}/${esc(e.name)}');toast('Copied')">Copy</button></div>
+        <div><div class="ep-title">${esc(e.title || e.name)}<span class="kind">${e.kind === 'ui' ? 'browser' : 'API'}</span> <span class="pill ${esc(r.status)}">${esc(r.status)}</span></div>
+          ${e.kind === 'ui' ? `<div class="muted">Opens in your browser when ready.</div>`
+            : `<div class="url">${esc(base)}/${esc(e.name)} <button onclick="navigator.clipboard.writeText('${esc(base)}/${esc(e.name)}');toast('Copied')">Copy</button></div>`}
           <div class="muted">${esc(r.message)}</div></div>
         <div class="row">
+          ${r.open ? `<a class="btn primary" href="${esc(r.open)}" target="_blank" rel="noopener">Open ↗</a>` : ''}
+          ${r.portal ? `<a class="btn" href="${esc(r.portal)}" target="_blank" rel="noopener" title="vast.ai Instance Portal: logs, Jupyter, tunnels">Portal ↗</a>` : ''}
+          ${r.instance_id ? `<a class="btn" href="${esc(status.console)}" target="_blank" rel="noopener" title="Instance ${esc(r.instance_id)} in the vast.ai console">Console ↗</a>` : ''}
           <button onclick="offers('${esc(e.name)}')">Offers</button>
           ${running ? `<button class="danger" onclick="act('${esc(e.name)}','stop')">Stop</button>`
                     : `<button class="primary" onclick="act('${esc(e.name)}','start')">Start</button>`}
@@ -111,7 +122,8 @@ function renderEditor() {
     </div>
     <div class="grid">
       <label>Template<select onchange="editing[${i}].template=this.value">${opts(e.template)}</select></label>
-      ${num(i,'port','Server port in the template',1)}
+      <label>Kind<select onchange="editing[${i}].kind=this.value"><option value="api" ${e.kind!=='ui'?'selected':''}>API (local URL)</option><option value="ui" ${e.kind==='ui'?'selected':''}>Browser UI (Open button)</option></select></label>
+      ${num(i,'port','Server / UI port in the template',1)}
       <label>Health path<input value="${esc(e.health)}" onchange="editing[${i}].health=this.value"></label>
       ${num(i,'max_price','Max $/hour',0.01)}
       ${num(i,'min_reliability','Min reliability (0–1)',0.01)}
@@ -163,8 +175,15 @@ async function saveAccount() {
   try { status = await call('POST', 'settings', { api_key: $('apiKey').value, destroy_on_exit: $('destroyOnExit').checked }); $('apiKey').value = ''; toast('Saved'); loadAccount(); }
   catch (e) { toast(e.message); }
 }
+async function addRepoTemplates() {
+  try {
+    const presets = (await call('GET', 'presets')).filter(p => !editing.some(e => e.template === p.template));
+    if (!presets.length) return toast('Every repo template already has an endpoint');
+    editing.push(...presets); renderEditor(); toast(`Added ${presets.length}: press Save endpoints to keep them`);
+  } catch (e) { toast(e.message); }
+}
 function addEndpoint() {
-  editing.push({ name: 'new', title: '', template: templates[0]?.file || '', port: 8000, health: '/health', max_price: 0.5,
+  editing.push({ name: 'new', title: '', template: templates[0]?.file || '', kind: 'api', port: 8000, health: '/health', max_price: 0.5,
     min_reliability: 0.97, gpu_ram_gb: 0, disk_gb: 0, idle_minutes: 15, ready_timeout_minutes: 40, max_hours: 6, auto_start: true, extra_env: {} });
   renderEditor();
 }

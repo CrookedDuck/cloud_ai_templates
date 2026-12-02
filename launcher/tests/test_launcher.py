@@ -133,7 +133,8 @@ class LauncherTest(unittest.TestCase):
         FakeVast.instances_by_id[4242] = {
             "id": 4242, "actual_status": "running", "intended_status": "running", "public_ipaddr": "127.0.0.1",
             "dph_total": 0.21, "gpu_name": "RTX 3090", "num_gpus": 1,
-            "ports": {f"{container_port}/tcp": [{"HostIp": "0.0.0.0", "HostPort": str(port)}]}}
+            "ports": {f"{container_port}/tcp": [{"HostIp": "0.0.0.0", "HostPort": str(port)}],
+                      "1111/tcp": [{"HostIp": "0.0.0.0", "HostPort": "41111"}]}}
         self.manager.tick()
 
     # -- vast helpers ------------------------------------------------------------
@@ -253,11 +254,70 @@ class LauncherTest(unittest.TestCase):
         self.manager.stop_all("closing")
         self.assertEqual(FakeVast.destroyed, [4242])
 
+    # -- repo templates and browser UIs ------------------------------------------------
+    def test_every_repo_template_has_a_preset(self):
+        presets = {e["template"]: e for e in self.manager.config()["endpoints"]}
+        self.assertEqual(set(presets), {p.name for p in endpoints.REPO.glob("template-*.json")})
+        comfy = presets["template-anime-video.json"]
+        self.assertEqual((comfy["kind"], comfy["port"], comfy["health"], comfy["name"]),
+                         ("ui", 8188, "/system_stats", "anime-video"))
+        chat = presets["template-llm-chat-24gb.json"]
+        self.assertEqual((chat["kind"], chat["port"]), ("ui", 7500))
+        api48 = presets["template-llm-api-48gb.json"]
+        self.assertEqual((api48["kind"], api48["port"], api48["max_price"]), ("api", 8000, 0.9))
+        self.assertEqual(presets["template-music-structure.json"]["max_price"], 0.35)
+
+    def test_missing_presets_after_old_config(self):
+        config = self.store.config()
+        config["endpoints"] = [e for e in config["endpoints"] if e["name"] in ("audio", "llm")]
+        self.store.save_config(config)
+        code, missing = self.request("/api/presets")
+        self.assertEqual(len(missing), len(list(endpoints.REPO.glob("template-*.json"))) - 2)
+        self.assertNotIn("template-llm-api-24gb.json", [m["template"] for m in missing])
+
+    def test_ui_endpoint_gets_open_and_portal_links_and_no_launcher_idle_stop(self):
+        self.rent_and_boot("anime-studio")
+        rent_env = FakeVast.rented[0][1]["env"]
+        self.assertEqual(rent_env["IDLE_STOP_MIN"], "30")  # the watchdog is the idle stop here
+        code, status = self.request("/api/status")
+        info = next(e for e in status["endpoints"] if e["name"] == "anime-studio")["runtime"]
+        token = self.manager.runtime("anime-studio").token
+        self.assertEqual(info["status"], "ready")
+        self.assertEqual(info["open"], f"http://127.0.0.1:{self.upstream.server_address[1]}/?token={token}")
+        self.assertEqual(info["portal"], f"http://127.0.0.1:41111/?token={token}")
+        self.clock.now += 5 * 3600
+        self.manager.tick()
+        self.assertEqual(FakeVast.destroyed, [])
+        code, answer = self.request("/anime-studio/prompt", data=b"{}")
+        self.assertEqual(code, 400)
+        self.assertIn("Open button", answer["error"])
+
+    def test_api_endpoint_has_no_open_link(self):
+        self.rent_and_boot()
+        code, status = self.request("/api/status")
+        info = next(e for e in status["endpoints"] if e["name"] == "llm")["runtime"]
+        self.assertEqual(info["open"], "")
+        self.assertTrue(info["portal"])
+
+    def test_open_webui_health_answer_counts_as_ready(self):
+        class WebUI(Upstream):
+            def do_GET(self):
+                self.reply(200, {"status": True})
+        server = serve(WebUI)
+        try:
+            url = f"http://127.0.0.1:{server.server_address[1]}/health"
+            self.assertEqual(endpoints.check_health(url, "t"), "ready")
+        finally:
+            server.shutdown()
+
     # -- launcher API -----------------------------------------------------------------
     def test_status_and_orphans(self):
         FakeVast.instances_by_id[99] = {"id": 99, "label": "manual", "actual_status": "running"}
         code, status = self.request("/api/status")
-        self.assertEqual([e["name"] for e in status["endpoints"]], ["audio", "llm"])
+        names = [e["name"] for e in status["endpoints"]]
+        self.assertEqual(names[:2], ["audio", "llm"])
+        self.assertEqual(len(names), len(list(endpoints.REPO.glob("template-*.json"))))
+        self.assertEqual(status["console"], "https://cloud.vast.ai/instances/")
         code, account = self.request("/api/account")
         self.assertEqual(account["balance"], 12.5)
         self.assertEqual([o["id"] for o in account["untracked"]], [99])
