@@ -5,8 +5,8 @@ needs them, and destroys them when nobody uses them. Your apps get a **fixed loc
 there is no IP, port or key to copy after each rental.
 
 ```
-Cadence Studio ──► http://127.0.0.1:8800/llm    ──► launcher ──► vast.ai instance (LLM API)
-               ──► http://127.0.0.1:8800/audio  ──►          ──► vast.ai instance (music structure)
+your app ──► http://127.0.0.1:8800/llm    ──► launcher ──► vast.ai instance (LLM API)
+         ──► http://127.0.0.1:8800/audio  ──►          ──► vast.ai instance (music structure)
 ```
 
 ## Start it
@@ -35,12 +35,11 @@ Change or add them under **Edit endpoints**: template, max $/hour, minimum relia
 and disk (0 = the template's value), idle stop, start timeout, hard limit, and extra env (e.g. a different
 `LLAMA_MODEL`). **Offers** shows the cheapest machines that currently match.
 
-### In Cadence Studio
+### In your app
 
-| Setting | URL | API key |
-|---|---|---|
-| Settings → Connections → **AI server** (AI labels in Automation, AI drafts) | `http://127.0.0.1:8800/llm` | leave empty or anything; the launcher adds the real one |
-| Settings → Connections → **Structure model server** (Find sections) | `http://127.0.0.1:8800/audio` | same |
+Use the endpoint's local address as the server URL, e.g. `http://127.0.0.1:8800/llm` as an OpenAI-compatible
+base URL (or `http://127.0.0.1:8800/llm/v1`) and `http://127.0.0.1:8800/audio` for the music structure API.
+Leave the API key empty or put anything there: the launcher adds the instance's real key.
 
 ## What Start does
 
