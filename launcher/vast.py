@@ -199,5 +199,7 @@ class VastClient:
 
     def balance(self) -> float | None:
         user = self._call("GET", "/v0/users/current")
-        credit = user.get("balance", user.get("credit"))
+        # "credit" is the prepaid credit the console shows (and the official CLI
+        # reads). "balance" is a different number, so it is only a fallback.
+        credit = user.get("credit", user.get("balance"))
         return float(credit) if credit is not None else None

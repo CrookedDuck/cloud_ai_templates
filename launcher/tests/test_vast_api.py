@@ -55,7 +55,7 @@ class FakeApi(BaseHTTPRequestHandler):
         if url.path == "/api/v0/asks/10" and method == "PUT":
             return self.reply(410, {"success": False, "error": "no_such_ask"})
         if url.path == "/api/v0/users/current":
-            return self.reply(200, {"id": 31, "balance": 12.34})
+            return self.reply(200, {"id": 31, "credit": 12.34, "balance": -3.5})
         if url.path == "/api/v0/template" and method == "GET":
             filters = json.loads(parse_qs(url.query)["select_filters"][0])
             mine = {"hash_id": "abc123", "name": "My LLM", "creator_id": 31, "private": True}
@@ -146,7 +146,7 @@ class VastApiTest(unittest.TestCase):
         self.assertEqual(body, {"template_hash_id": "abc123", "env": "-e OPEN_BUTTON_TOKEN=tok", "disk": 30, "label": "l"})
 
     def test_balance(self):
-        self.assertEqual(self.client.balance(), 12.34)
+        self.assertEqual(self.client.balance(), 12.34)  # credit, not the separate balance field
 
     def test_runtypes_are_in_the_api_enum(self):
         allowed = {"ssh", "jupyter", "args", "ssh_proxy", "ssh_direct", "jupyter_proxy", "jupyter_direct"}
