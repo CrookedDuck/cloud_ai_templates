@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -35,18 +36,41 @@ ENDPOINT_DEFAULTS = {
 PRESET_NAMES = {"template-music-structure.json": "audio", "template-llm-api-24gb.json": "llm"}
 
 
-def preset_for(file: str, template: dict) -> dict:
+VAST_PREFIX = "vast:"  # endpoint template refs to the account's own vast.ai templates
+
+
+def template_env(template: dict) -> dict:
+    env = template.get("env") or ""
+    return dict(env) if isinstance(env, dict) else vast.parse_docker_options(env)
+
+
+def template_filters(template: dict) -> dict:
+    """extra_filters: an object in repo files, sometimes a JSON string from the API."""
+    raw = template.get("extra_filters") or {}
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raw = {}
+    return dict(raw) if isinstance(raw, dict) else {}
+
+
+def slug(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:31].strip("-") or "template"
+
+
+def preset_for(file: str, template: dict, name: str = "") -> dict:
     """An endpoint for a repo template, guessed from its ports and GPU size.
 
     API templates (music structure, LLM API) are used through the proxy.
     UI templates (ComfyUI, LLM chat) are opened in the browser; the launcher
     sees none of that traffic, so only the watchdog on the instance stops them.
     """
-    ports = vast.exposed_ports(vast.parse_docker_options(template.get("env", "")))
-    gpu_gb = ((template.get("extra_filters") or {}).get("gpu_ram") or {}).get("gte", 0) / 1000
+    ports = vast.exposed_ports(template_env(template))
+    gpu_gb = float((template_filters(template).get("gpu_ram") or {}).get("gte", 0) or 0) / 1000
     price = 0.35 if gpu_gb <= 12 else 0.5 if gpu_gb <= 16 else 0.6 if gpu_gb <= 24 else 0.9
     preset = dict(ENDPOINT_DEFAULTS, template=file, title=template.get("name", file), max_price=price,
-                  name=PRESET_NAMES.get(file, file[len("template-"):-len(".json")]))
+                  name=name or PRESET_NAMES.get(file, file[len("template-"):-len(".json")]))
     if 8188 in ports:  # ComfyUI: big model downloads on first start
         preset.update(kind="ui", port=8188, health="/system_stats", idle_minutes=30,
                       ready_timeout_minutes=90, auto_start=False)
@@ -114,7 +138,15 @@ class Store:
         self._write(self.state_path, state)
 
 
-def load_template(name: str) -> dict:
+def load_template(name: str, client=None) -> dict:
+    """A repo template file, or with a vast: ref the account's vast.ai template."""
+    if name.startswith(VAST_PREFIX):
+        if client is None:
+            raise vast.VastError("vast.ai templates need the API key")
+        found = client.template(name[len(VAST_PREFIX):])
+        if not found:
+            raise vast.VastError(f"vast.ai template {name[len(VAST_PREFIX):]} not found (deleted or renamed?)")
+        return found
     path = (REPO / name).resolve()
     if path.parent != REPO or not path.name.startswith("template-") or path.suffix != ".json":
         raise vast.VastError(f"Unknown template {name!r}: use a template-*.json file from this repo")
@@ -135,7 +167,7 @@ def list_templates() -> list[dict]:
 
 
 def offer_filters(endpoint: dict, template: dict) -> dict:
-    filters = dict(template.get("extra_filters") or {})
+    filters = template_filters(template)
     if endpoint.get("gpu_ram_gb"):
         filters["gpu_ram"] = {"gte": float(endpoint["gpu_ram_gb"]) * 1000}
     if endpoint.get("max_price"):
@@ -258,6 +290,26 @@ class Manager:
                 "destroy_on_exit": config.get("destroy_on_exit", True)}
 
     # -- start / stop ---------------------------------------------------------
+    def account_templates(self) -> list[dict]:
+        """The account's own vast.ai templates, each with a ready endpoint preset."""
+        used = {e["template"] for e in self.config()["endpoints"]}
+        names = {e["name"] for e in self.config()["endpoints"]}
+        found = []
+        for t in self.client().my_templates():
+            hash_id = t.get("hash_id")
+            if not hash_id:
+                continue
+            ref = VAST_PREFIX + hash_id
+            env = template_env(t)
+            preset = preset_for(ref, t, name=slug(t.get("name") or hash_id))
+            while preset["name"] in names or preset["name"] in ("api", "static"):
+                preset["name"] = (preset["name"][:28] + "-2")
+            found.append({"ref": ref, "name": t.get("name") or hash_id,
+                          "image": f"{t.get('image', '')}:{t.get('tag') or 'latest'}",
+                          "private": t.get("private"), "ports": vast.exposed_ports(env),
+                          "disk_gb": t.get("recommended_disk_space"), "used": ref in used, "preset": preset})
+        return sorted(found, key=lambda t: t["name"].lower())
+
     def missing_presets(self) -> list[dict]:
         """Repo templates no endpoint uses yet."""
         config = self.config()
@@ -277,8 +329,9 @@ class Manager:
         endpoint = self.endpoint(name)
         if not endpoint:
             raise vast.VastError(f"No endpoint named {name!r}")
-        template = load_template(endpoint["template"])
-        return self.client().search_offers(offer_filters(endpoint, template), limit=limit)
+        client = self.client()
+        template = load_template(endpoint["template"], client)
+        return client.search_offers(offer_filters(endpoint, template), limit=limit)
 
     def start(self, name: str) -> Runtime:
         """Rent an instance for the endpoint (returns at once; the monitor finishes the start)."""
@@ -296,12 +349,15 @@ class Manager:
     def _rent(self, name: str, endpoint: dict) -> None:
         rt = self.runtime(name)
         try:
-            template = load_template(endpoint["template"])
             client = self.client()
+            template = load_template(endpoint["template"], client)
+            from_vast = endpoint["template"].startswith(VAST_PREFIX)
             offers = client.search_offers(offer_filters(endpoint, template), limit=5)
             if not offers:
                 raise vast.VastError(f"No offer under ${endpoint['max_price']}/h matches; raise the max price")
-            env = vast.parse_docker_options(template.get("env", ""))
+            # A vast.ai template keeps its own env (vast.ai merges ours in);
+            # a repo template is sent whole.
+            env = {} if from_vast else template_env(template)
             token = secrets.token_urlsafe(24)
             env["OPEN_BUTTON_TOKEN"] = token
             # The instance destroys itself if nothing uses it for a while, even if
@@ -315,10 +371,14 @@ class Manager:
             last_error = None
             for offer in offers[:3]:  # an offer can be taken between search and rent
                 try:
-                    instance_id = client.rent(
-                        offer["id"], image=f"{template['image']}:{template.get('tag', 'latest')}", env=env,
-                        disk=disk, onstart=template.get("onstart", ""), runtype=vast.runtype_for(template),
-                        label=LABEL_PREFIX + name)
+                    if from_vast:
+                        instance_id = client.rent(offer["id"], env=env, disk=disk, label=LABEL_PREFIX + name,
+                                                  template_hash=endpoint["template"][len(VAST_PREFIX):])
+                    else:
+                        instance_id = client.rent(
+                            offer["id"], image=f"{template['image']}:{template.get('tag') or 'latest'}", env=env,
+                            disk=disk, onstart=template.get("onstart", ""), runtype=vast.runtype_for(template),
+                            label=LABEL_PREFIX + name)
                     break
                 except vast.VastError as exc:
                     last_error = exc

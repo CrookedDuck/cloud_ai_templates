@@ -55,7 +55,16 @@ class FakeApi(BaseHTTPRequestHandler):
         if url.path == "/api/v0/asks/10" and method == "PUT":
             return self.reply(410, {"success": False, "error": "no_such_ask"})
         if url.path == "/api/v0/users/current":
-            return self.reply(200, {"id": 1, "balance": 12.34})
+            return self.reply(200, {"id": 31, "balance": 12.34})
+        if url.path == "/api/v0/template" and method == "GET":
+            filters = json.loads(parse_qs(url.query)["select_filters"][0])
+            mine = {"hash_id": "abc123", "name": "My LLM", "creator_id": 31, "private": True}
+            if filters == {"creator_id": {"eq": 31}}:
+                # the search can still mix in other creators' public templates
+                return self.reply(200, {"templates": [mine, {"hash_id": "pub", "creator_id": 7}]})
+            if filters == {"hash_id": {"eq": "abc123"}}:
+                return self.reply(200, {"templates": [mine]})
+            return self.reply(200, {"templates": []})
         self.reply(404, {"error": f"unexpected {method} {url.path}"})
 
     def do_GET(self):
@@ -122,6 +131,19 @@ class VastApiTest(unittest.TestCase):
     def test_taken_offer_raises(self):
         with self.assertRaises(vast.VastError):
             self.client.rent(10, image="img", env={}, disk=10)
+
+    def test_my_templates_are_filtered_to_this_account(self):
+        found = self.client.my_templates()
+        self.assertEqual([t["hash_id"] for t in found], ["abc123"])
+        query = FakeApi.calls[1][2]
+        self.assertEqual(json.loads(query["select_cols"][0]), ["*"])
+        self.assertEqual(self.client.template("abc123")["name"], "My LLM")
+        self.assertIsNone(self.client.template("gone"))
+
+    def test_rent_from_vast_template_sends_hash_and_only_our_env(self):
+        self.client.rent(9, env={"OPEN_BUTTON_TOKEN": "tok"}, disk=30, label="l", template_hash="abc123")
+        body = FakeApi.calls[0][3]
+        self.assertEqual(body, {"template_hash_id": "abc123", "env": "-e OPEN_BUTTON_TOKEN=tok", "disk": 30, "label": "l"})
 
     def test_balance(self):
         self.assertEqual(self.client.balance(), 12.34)

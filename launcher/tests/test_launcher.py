@@ -50,6 +50,17 @@ class FakeVast:
     def balance(self):
         return 12.5
 
+    account_templates = [{
+        "hash_id": "h0mellm", "name": "My Qwen API", "creator_id": 31, "private": True, "image": "vastai/llama-cpp",
+        "tag": "x", "env": "-p 1111:1111 -p 8000:8000 -e LLAMA_MODEL=m", "recommended_disk_space": 50,
+        "extra_filters": '{"gpu_ram": {"gte": 24000}}'}]
+
+    def my_templates(self):
+        return FakeVast.account_templates
+
+    def template(self, hash_id):
+        return next((t for t in FakeVast.account_templates if t["hash_id"] == hash_id), None)
+
 
 class Upstream(BaseHTTPRequestHandler):
     """A model server behind a Bearer token, like the vast.ai auth proxy."""
@@ -309,6 +320,43 @@ class LauncherTest(unittest.TestCase):
             self.assertEqual(endpoints.check_health(url, "t"), "ready")
         finally:
             server.shutdown()
+
+    # -- the account's own vast.ai templates --------------------------------------------
+    def test_account_templates_listed_with_presets(self):
+        code, found = self.request("/api/vast-templates")
+        self.assertEqual(code, 200)
+        t = found[0]
+        self.assertEqual((t["ref"], t["name"], t["private"], t["ports"], t["used"]),
+                         ("vast:h0mellm", "My Qwen API", True, [1111, 8000], False))
+        self.assertEqual((t["preset"]["name"], t["preset"]["kind"], t["preset"]["port"], t["preset"]["max_price"]),
+                         ("my-qwen-api", "api", 8000, 0.6))
+
+    def test_endpoint_from_vast_template_rents_by_hash(self):
+        config = self.store.config()
+        code, found = self.request("/api/vast-templates")
+        config["endpoints"].append(found[0]["preset"])
+        body = json.dumps({"endpoints": config["endpoints"]}).encode()
+        code, answer = self.request("/api/settings", data=body)
+        self.assertEqual(code, 200, answer)
+        self.manager._rent("my-qwen-api", self.manager.endpoint("my-qwen-api"))
+        self.assertEqual(self.manager.runtime("my-qwen-api").status, "starting")
+        offer_id, kwargs = FakeVast.rented[0]
+        self.assertEqual(kwargs["template_hash"], "h0mellm")
+        self.assertEqual(set(kwargs["env"]), {"OPEN_BUTTON_TOKEN", "IDLE_STOP_MIN"})  # vast.ai merges the rest
+        self.assertEqual(kwargs["disk"], 50)
+        self.assertEqual(FakeVast.last_filters["gpu_ram"], {"gte": 24000})  # from the JSON-string filters
+        code, found = self.request("/api/vast-templates")
+        self.assertTrue(found[0]["used"])
+
+    def test_deleted_vast_template_is_a_clear_error(self):
+        endpoint = dict(endpoints.ENDPOINT_DEFAULTS, name="gone", template="vast:nothere")
+        self.manager._rent("gone", endpoint)
+        self.assertIn("not found", self.manager.runtime("gone").message)
+
+    def test_bad_vast_ref_refused(self):
+        body = json.dumps({"endpoints": [{"name": "x", "template": "vast:../../etc"}]}).encode()
+        code, answer = self.request("/api/settings", data=body)
+        self.assertEqual(code, 400)
 
     # -- launcher API -----------------------------------------------------------------
     def test_status_and_orphans(self):

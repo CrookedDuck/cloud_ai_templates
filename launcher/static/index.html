@@ -60,13 +60,17 @@
     <div id="untracked"></div>
   </div>
 
+  <h2>Your vast.ai templates</h2>
+  <div class="card"><div id="vastTemplates" class="muted">Add your API key to see your templates.</div></div>
+
   <h2>Edit endpoints</h2>
   <div id="editor"></div>
   <div class="row"><button onclick="addRepoTemplates()">Add repo templates</button><button onclick="addEndpoint()">Add endpoint</button><button class="primary" onclick="saveEndpoints()">Save endpoints</button></div>
 </main>
 <div id="toast"></div>
 <script>
-let status = null, templates = [], editing = null;
+let status = null, templates = [], vastTemplates = [], editing = null;
+const templateName = (ref) => (vastTemplates.find(t => t.ref === ref) || templates.find(t => t.file === ref) || {}).name || ref;
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -99,7 +103,7 @@ function renderEndpoints() {
         </div>
       </div>
       <div class="stats">
-        <span>Template <b>${esc(e.template)}</b></span>
+        <span>Template <b>${esc(templateName(e.template))}</b>${e.template.startsWith('vast:') ? ' (vast.ai)' : ''}</span>
         <span>Max <b>$${Number(e.max_price).toFixed(2)}/h</b></span>
         <span>Idle stop <b>${esc(e.idle_minutes)} min</b></span>
         ${r.gpu ? `<span>GPU <b>${esc(r.gpu)}</b></span>` : ''}
@@ -112,7 +116,12 @@ function renderEndpoints() {
 }
 
 function renderEditor() {
-  const opts = (sel) => templates.map(t => `<option value="${esc(t.file)}" ${t.file === sel ? 'selected' : ''}>${esc(t.name)} (${esc(t.file)})</option>`).join('');
+  const opts = (sel) => {
+    const repo = templates.map(t => `<option value="${esc(t.file)}" ${t.file === sel ? 'selected' : ''}>${esc(t.name)} (${esc(t.file)})</option>`).join('');
+    const mine = vastTemplates.map(t => `<option value="${esc(t.ref)}" ${t.ref === sel ? 'selected' : ''}>${esc(t.name)}${t.private ? ' (private)' : ''}</option>`).join('');
+    const unknown = sel && sel.startsWith('vast:') && !vastTemplates.some(t => t.ref === sel) ? `<option value="${esc(sel)}" selected>${esc(sel)}</option>` : '';
+    return `<optgroup label="This repo">${repo}</optgroup><optgroup label="Your vast.ai templates">${mine}${unknown}</optgroup>`;
+  };
   const num = (i, key, label, step) => `<label>${label}<input type="number" step="${step}" value="${esc(editing[i][key])}" onchange="editing[${i}].${key}=this.value"></label>`;
   $('editor').innerHTML = editing.map((e, i) => `<div class="card">
     <div class="row">
@@ -145,6 +154,28 @@ async function refresh() {
   if (!editing) { editing = status.endpoints.map(({runtime, ...e}) => e); renderEditor(); }
 }
 
+async function loadVastTemplates() {
+  if (!status || !status.has_key) return;
+  try {
+    vastTemplates = await call('GET', 'vast-templates');
+    $('vastTemplates').innerHTML = vastTemplates.length ? `<table><tr><th>Name</th><th>Image</th><th>Ports</th><th>Disk</th><th></th></tr>${vastTemplates.map((t, i) => {
+      const inUse = t.used || (editing || []).some(e => e.template === t.ref);
+      return `<tr><td>${esc(t.name)}${t.private ? ' <span class="kind">private</span>' : ''}</td><td class="url">${esc(t.image)}</td>
+        <td>${esc(t.ports.join(', '))}</td><td>${t.disk_gb ? esc(t.disk_gb) + ' GB' : ''}</td>
+        <td>${inUse ? '<span class="muted">in use</span>' : `<button onclick="addVastTemplate(${i})">Add as endpoint</button>`}</td></tr>`;
+    }).join('')}</table><p class="muted">Endpoints from these use the template as saved on vast.ai; the launcher only adds its token and idle stop.</p>`
+      : 'No templates of your own on this vast.ai account.';
+    if (editing) renderEditor();
+  } catch (e) { $('vastTemplates').innerHTML = `<span style="color:var(--bad)">${esc(e.message)}</span>`; }
+}
+function addVastTemplate(i) {
+  const t = vastTemplates[i];
+  let name = t.preset.name;
+  while (editing.some(e => e.name === name)) name = name.slice(0, 28) + '-2';
+  editing.push({ ...t.preset, name }); renderEditor(); loadVastTemplates();
+  toast(`Added ${t.name}: check its port and press Save endpoints`);
+  document.getElementById('editor').lastElementChild.scrollIntoView({ behavior: 'smooth' });
+}
 async function loadAccount() {
   if (!status || !status.has_key) { $('account').innerHTML = '<span>Add your API key (vast.ai → Account → Keys).</span>'; return; }
   try {
@@ -172,7 +203,7 @@ async function destroyInstance(id) {
   try { await call('POST', `instances/${id}/destroy`); loadAccount(); } catch (e) { toast(e.message); }
 }
 async function saveAccount() {
-  try { status = await call('POST', 'settings', { api_key: $('apiKey').value, destroy_on_exit: $('destroyOnExit').checked }); $('apiKey').value = ''; toast('Saved'); loadAccount(); }
+  try { status = await call('POST', 'settings', { api_key: $('apiKey').value, destroy_on_exit: $('destroyOnExit').checked }); $('apiKey').value = ''; toast('Saved'); loadAccount(); loadVastTemplates(); }
   catch (e) { toast(e.message); }
 }
 async function addRepoTemplates() {
@@ -188,13 +219,13 @@ function addEndpoint() {
   renderEditor();
 }
 async function saveEndpoints() {
-  try { status = await call('POST', 'settings', { endpoints: editing }); editing = status.endpoints.map(({runtime, ...e}) => e); renderEditor(); renderEndpoints(); toast('Endpoints saved'); }
+  try { status = await call('POST', 'settings', { endpoints: editing }); editing = status.endpoints.map(({runtime, ...e}) => e); renderEditor(); renderEndpoints(); toast('Endpoints saved'); loadVastTemplates(); }
   catch (e) { toast(e.message); }
 }
 
 (async () => {
   templates = await call('GET', 'templates');
-  await refresh(); loadAccount();
+  await refresh(); loadAccount(); loadVastTemplates();
   setInterval(refresh, 3000); setInterval(loadAccount, 60000);
 })();
 </script>

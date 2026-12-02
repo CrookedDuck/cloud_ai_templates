@@ -41,6 +41,15 @@ launcher starts with one endpoint per template:
 - Every running endpoint has **Portal** (vast.ai's Instance Portal: logs, Jupyter, tunnels) and **Console**,
   and **vast.ai console ↗** at the top opens your instance list on cloud.vast.ai.
 
+### Your own vast.ai templates
+
+With the API key saved, **Your vast.ai templates** lists the templates your account created (private ones
+included). **Add as endpoint** turns one into an endpoint (kind, port and price guessed from its ports and GPU
+filter; check them, then **Save endpoints**), and the template picker in **Edit endpoints** offers them too.
+Such an endpoint rents with the template as saved on vast.ai (`template_hash_id`); the launcher only adds its
+token and `IDLE_STOP_MIN`, which vast.ai merges into the template's env. The idle watchdog runs only if the
+template's provisioning script installs it (this repo's scripts do).
+
 Already set up before more templates were added? **Edit endpoints → Add repo templates** adds an endpoint for
 every template that has none yet (then **Save endpoints**).
 
