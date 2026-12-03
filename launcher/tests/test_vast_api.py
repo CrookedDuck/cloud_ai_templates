@@ -1,7 +1,7 @@
 """VastClient against a fake vast.ai server: paths, versions and bodies.
 
-The paths follow https://docs.vast.ai/api-reference (2026-12): the instance
-list is v1 and paged, the other calls are v0 without a trailing slash.
+Requests match the official vastai CLI: env as a dict, CLI runtype strings,
+v0 paths with a trailing slash, and the v1 instance list (paged).
 """
 import json
 import sys
@@ -42,17 +42,17 @@ class FakeApi(BaseHTTPRequestHandler):
             if after is None:
                 return self.reply(200, {"success": True, "instances": [{"id": 1}], "next_token": "p2"})
             return self.reply(200, {"success": True, "instances": [{"id": 2}], "next_token": None})
-        if url.path == "/api/v0/instances/5" and method == "GET":
+        if url.path == "/api/v0/instances/5/" and method == "GET":
             return self.reply(200, {"instances": {"id": 5, "actual_status": "running"}})
-        if url.path == "/api/v0/instances/6" and method == "GET":
+        if url.path == "/api/v0/instances/6/" and method == "GET":
             return self.reply(404, {"success": False, "error": "not_found"})
         if url.path.startswith("/api/v0/instances/") and method in ("DELETE", "PUT"):
             return self.reply(200, {"success": True})
-        if url.path == "/api/v0/bundles" and method == "POST":
+        if url.path == "/api/v0/bundles/" and method == "POST":
             return self.reply(200, {"offers": [{"id": 9, "dph_total": 0.2}]})
-        if url.path == "/api/v0/asks/9" and method == "PUT":
+        if url.path == "/api/v0/asks/9/" and method == "PUT":
             return self.reply(200, {"success": True, "new_contract": 77})
-        if url.path == "/api/v0/asks/10" and method == "PUT":
+        if url.path == "/api/v0/asks/10/" and method == "PUT":
             return self.reply(410, {"success": False, "error": "no_such_ask"})
         if url.path == "/api/v0/users/current":
             return self.reply(200, {"id": 31, "credit": 12.34, "balance": -3.5})
@@ -109,23 +109,23 @@ class VastApiTest(unittest.TestCase):
         self.client.destroy(5)
         self.client.stop(5)
         self.assertEqual([(c[0], c[1]) for c in FakeApi.calls[2:]],
-                         [("DELETE", "/api/v0/instances/5"), ("PUT", "/api/v0/instances/5")])
+                         [("DELETE", "/api/v0/instances/5/"), ("PUT", "/api/v0/instances/5/")])
         self.assertEqual(FakeApi.calls[3][3], {"state": "stopped"})
 
     def test_search_body(self):
         offers = self.client.search_offers({"gpu_ram": {"gte": 8000}}, limit=3)
         self.assertEqual(offers, [{"id": 9, "dph_total": 0.2}])
         body = FakeApi.calls[0][3]
-        self.assertEqual((body["type"], body["limit"], body["gpu_ram"]), ("ondemand", 3, {"gte": 8000}))
+        self.assertEqual((body["type"], body["limit"], body["gpu_ram"]), ("on-demand", 3, {"gte": 8000}))
 
-    def test_rent_sends_env_as_docker_options_string(self):
-        env = {"-p 8000:8000": "1", "OPEN_BUTTON_TOKEN": "tok", "LLAMA_ARGS": "-ngl 999 -c 32768"}
-        self.assertEqual(self.client.rent(9, image="img:tag", env=env, disk=40, runtype="jupyter_direct",
-                                          label="vast-launcher:llm"), 77)
+    def test_rent_sends_env_as_a_dict_like_the_cli(self):
+        env = {"-p 8000:8000": "1", "OPEN_BUTTON_TOKEN": "tok", "PORTAL_CONFIG": "localhost:1111:11111:/:Portal|x"}
+        self.assertEqual(self.client.rent(9, image="img:tag", env=env, disk=40,
+                                          runtype="jupyter_direc ssh_direc ssh_proxy", label="vast-launcher:llm"), 77)
         body = FakeApi.calls[0][3]
-        self.assertEqual(body["env"], '-p 8000:8000 -e OPEN_BUTTON_TOKEN=tok -e LLAMA_ARGS="-ngl 999 -c 32768"')
-        self.assertEqual(vast.parse_docker_options(body["env"]), env)
-        self.assertEqual((body["runtype"], body["disk"], body["label"]), ("jupyter_direct", 40, "vast-launcher:llm"))
+        self.assertEqual(body["env"], env)  # values kept whole: no quoting to get wrong
+        self.assertEqual((body["runtype"], body["disk"], body["label"]),
+                         ("jupyter_direc ssh_direc ssh_proxy", 40, "vast-launcher:llm"))
         self.assertNotIn("client_id", body)
 
     def test_taken_offer_raises(self):
@@ -143,13 +143,13 @@ class VastApiTest(unittest.TestCase):
     def test_rent_from_vast_template_sends_hash_and_only_our_env(self):
         self.client.rent(9, env={"OPEN_BUTTON_TOKEN": "tok"}, disk=30, label="l", template_hash="abc123")
         body = FakeApi.calls[0][3]
-        self.assertEqual(body, {"template_hash_id": "abc123", "env": "-e OPEN_BUTTON_TOKEN=tok", "disk": 30, "label": "l"})
+        self.assertEqual(body, {"template_hash_id": "abc123", "env": {"OPEN_BUTTON_TOKEN": "tok"}, "disk": 30, "label": "l"})
 
     def test_balance(self):
         self.assertEqual(self.client.balance(), 12.34)  # credit, not the separate balance field
 
-    def test_runtypes_are_in_the_api_enum(self):
-        allowed = {"ssh", "jupyter", "args", "ssh_proxy", "ssh_direct", "jupyter_proxy", "jupyter_direct"}
+    def test_runtypes_match_the_cli(self):
+        allowed = {"jupyter_direc ssh_direc ssh_proxy", "jupyter_proxy ssh_proxy", "ssh_direc ssh_proxy", "ssh_proxy", "args"}
         repo = Path(__file__).resolve().parent.parent.parent
         for file in repo.glob("template-*.json"):
             self.assertIn(vast.runtype_for(json.loads(file.read_text())), allowed, file.name)
