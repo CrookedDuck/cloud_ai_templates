@@ -3,14 +3,18 @@
 Only the calls the launcher needs: search offers, rent, show, stop, destroy,
 list instances and the account balance. Standard library only.
 
-Paths follow the API reference as of 2026-12: the instance list is v1
-(GET /api/v1/instances, paged; v0 answers 410 deprecated_endpoint), the
-other calls are still v0, all without a trailing slash.
+Requests match what the official vastai CLI (github.com/vast-ai/vast-cli)
+sends, which a real account accepts: env as a dict ({"-p 8000:8000": "1",
+"KEY": "value"}), runtype strings like "jupyter_direc ssh_direc ssh_proxy",
+offer type "on-demand", v0 paths with a trailing slash. Only the instance
+list is v1 (GET /api/v1/instances, paged), because the v0 list answers 410
+deprecated_endpoint. Where the API reference pages differ from the CLI, the
+CLI wins: an instance rented with a Docker-options env string came up with
+none of the template's env (no PORTAL_CONFIG, so no auth proxy).
 """
 from __future__ import annotations
 
 import json
-import re
 import shlex
 import urllib.error
 import urllib.parse
@@ -48,33 +52,12 @@ def parse_docker_options(options: str) -> dict:
 
 
 def runtype_for(template: dict) -> str:
-    """The create-instance runtype for a template definition.
-
-    The API takes one of: ssh, jupyter, args, ssh_proxy, ssh_direct,
-    jupyter_proxy, jupyter_direct.
-    """
+    """The create-instance runtype for a template, as the CLI's resolve_runtype builds it."""
     if template.get("runtype") == "args":
         return "args"
     if template.get("runtype") == "jupyter":
-        return "jupyter_direct" if template.get("jup_direct", True) else "jupyter_proxy"
-    return "ssh_direct" if template.get("ssh_direct", True) else "ssh_proxy"
-
-
-def docker_options(env: dict) -> str:
-    """The env dict from parse_docker_options back into the string the API takes.
-
-    {'-p 8010:8010': '1', 'A': 'b c'} -> '-p 8010:8010 -e A="b c"'
-    """
-    parts = []
-    for key, value in env.items():
-        if key.startswith("-p "):
-            parts.append(key)
-            continue
-        value = str(value)
-        if value == "" or re.search(r'[\s"|;&<>$`\\\']', value):
-            value = '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
-        parts.append(f"-e {key}={value}")
-    return " ".join(parts)
+        return "jupyter_direc ssh_direc ssh_proxy" if template.get("jup_direct", True) else "jupyter_proxy ssh_proxy"
+    return "ssh_direc ssh_proxy" if template.get("ssh_direct", True) else "ssh_proxy"
 
 
 def exposed_ports(env: dict) -> list[int]:
@@ -126,23 +109,23 @@ class VastClient:
     def search_offers(self, filters: dict, limit: int = 10) -> list[dict]:
         query = {
             "verified": {"eq": True}, "rentable": {"eq": True}, "rented": {"eq": False},
-            "external": {"eq": False}, "type": "ondemand",
+            "external": {"eq": False}, "type": "on-demand",
             "order": [["dph_total", "asc"]], "limit": limit,
         }
         query.update(filters)
-        offers = self._call("POST", "/v0/bundles", query).get("offers", [])
+        offers = self._call("POST", "/v0/bundles/", query).get("offers", [])
         return offers if isinstance(offers, list) else [offers]
 
     def rent(self, offer_id: int, *, image: str = "", env: dict, disk: float, onstart: str = "",
-             runtype: str = "jupyter_direct", label: str = "", template_hash: str = "") -> int:
+             runtype: str = "jupyter_direc ssh_direc ssh_proxy", label: str = "", template_hash: str = "") -> int:
         """Rent an offer. With template_hash, vast.ai takes image, ports, onstart and
         launch mode from that template and merges env into the template's env."""
         if template_hash:
-            body = {"template_hash_id": template_hash, "env": docker_options(env), "disk": disk, "label": label}
+            body = {"template_hash_id": template_hash, "env": dict(env), "disk": disk, "label": label}
         else:
-            body = {"image": image, "env": docker_options(env), "disk": disk,
+            body = {"image": image, "env": dict(env), "disk": disk,
                     "onstart": onstart, "runtype": runtype, "label": label}
-        answer = self._call("PUT", f"/v0/asks/{offer_id}", body)
+        answer = self._call("PUT", f"/v0/asks/{offer_id}/", body)
         if not answer.get("success") or not answer.get("new_contract"):
             raise VastError(f"vast.ai did not rent offer {offer_id}: {answer}")
         return int(answer["new_contract"])
@@ -150,7 +133,7 @@ class VastClient:
     # -- instances --------------------------------------------------------
     def instance(self, instance_id: int) -> dict | None:
         try:
-            answer = self._call("GET", f"/v0/instances/{instance_id}")
+            answer = self._call("GET", f"/v0/instances/{instance_id}/")
         except VastError as exc:
             if "HTTP 404" in str(exc):
                 return None
@@ -172,10 +155,10 @@ class VastClient:
         return found
 
     def destroy(self, instance_id: int) -> None:
-        self._call("DELETE", f"/v0/instances/{instance_id}")
+        self._call("DELETE", f"/v0/instances/{instance_id}/")
 
     def stop(self, instance_id: int) -> None:
-        self._call("PUT", f"/v0/instances/{instance_id}", {"state": "stopped"})
+        self._call("PUT", f"/v0/instances/{instance_id}/", {"state": "stopped"})
 
     # -- templates ----------------------------------------------------------
     def _templates(self, filters: dict) -> list[dict]:
